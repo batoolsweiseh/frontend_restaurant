@@ -1,0 +1,1295 @@
+import { CURRENCY_LABEL, RESTAURANT_FULL_NAME } from "@/lib/constants";
+import { ChatCartAction, ChatMessage, MenuItem, Order, OrderItem } from "@/lib/types";
+
+export const DEFAULT_QUICK_REPLIES = [
+  "شو عندكم فطور؟",
+  "بدي فاهيتا جاج",
+  "موجود فلافل؟",
+  "بدي مشروب بارد",
+];
+
+export function buildWelcomeMessage(tableCode: string): ChatMessage {
+  return {
+    id: `bot-welcome-${tableCode}`,
+    role: "bot",
+    text: `أهلاً وسهلاً بكم في ${RESTAURANT_FULL_NAME} · طاولة ${tableCode} ✦\nيشرفني خدمتكم اليوم — عندي كل منيو المطعم (أكل، حلويات، مشروبات، وأراجيل). احكولي بالعامية أو الفصحى شو جاي ع بالكم أو اسألوني عن أي صنف!`,
+    timestamp: new Date().toISOString(),
+    quickReplies: DEFAULT_QUICK_REPLIES,
+  };
+}
+
+function normalizeText(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[\u064B-\u065F]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي")
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/[.,،؟?!|()]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const COLLOQUIAL_REPLACEMENTS: [RegExp, string][] = [
+  [/\bجاج\b/g, "دجاج"],
+  [/\bبطاطس\b/g, "بطاطا"],
+  [/\bطماطم\b/g, "بندوره"],
+  [/\bدوالي\b/g, "يلنجي"],
+  [/\bورق عنب\b/g, "يلنجي"],
+  [/\bشيشه\b/g, "ارجيله"],
+  [/\bنرجيله\b/g, "ارجيله"],
+  [/\bنارجيله\b/g, "ارجيله"],
+  [/\bاركيله\b/g, "ارجيله"],
+  [/\bترويقه\b/g, "فطور"],
+  [/\bروبيان\b/g, "جمبري"],
+  [/\bقريدس\b/g, "جمبري"],
+  [/\bمكرونه\b/g, "باستا"],
+  [/\bمعكرونه\b/g, "باستا"],
+  [/\bبتنجان\b/g, "باذنجان"],
+  [/\bكبيبه\b/g, "كبه"],
+  [/\bتوم\b/g, "ثوم"],
+  [/\bكنافه\b/g, "مدلوقه"],
+  [/\bشاورمه\b/g, "شاورما"],
+  [/\bزاكي\b/g, "مشهور"],
+  [/\bطيب\b/g, "مشهور"],
+  [/\bاطيب\b/g, "افضل"],
+  [/\bجوعان\b/g, "مشهور"],
+  [/\bبرد\b/g, "بارد"],
+  [/\bمسقع\b/g, "بارد"],
+];
+
+function applyColloquialMap(normalized: string): string {
+  let out = normalized;
+  for (const [pattern, replacement] of COLLOQUIAL_REPLACEMENTS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+const STOP_WORDS = new Set([
+  "بدي",
+  "ابغى",
+  "عاوز",
+  "عايز",
+  "اريد",
+  "احب",
+  "هات",
+  "هاتلي",
+  "اعطيني",
+  "جيب",
+  "جيبلي",
+  "نزل",
+  "نزلي",
+  "حط",
+  "حطلي",
+  "سجل",
+  "سجلي",
+  "ممكن",
+  "لو",
+  "سمحت",
+  "بالله",
+  "يا",
+  "معلم",
+  "خوي",
+  "ضيف",
+  "اضف",
+  "اضيف",
+  "زيد",
+  "زيدلي",
+  "مع",
+  "و",
+  "في",
+  "من",
+  "على",
+  "ع",
+  "عن",
+  "عندكم",
+  "عنا",
+  "موجود",
+  "موجوده",
+  "متوفر",
+  "متوفره",
+  "بتعملوا",
+  "بتبيعوا",
+  "بلاقي",
+  "ضل",
+  "ضال",
+  "لسا",
+  "لسه",
+  "شو",
+  "ايش",
+  "هل",
+  "واحد",
+  "وحده",
+  "حبه",
+  "صحن",
+  "كاسه",
+  "طلب",
+  "اطلب",
+  "منيو",
+  "اشي",
+  "شي",
+  "حاجه",
+  "لحاله",
+  "لحالها",
+  "بس",
+  "بدون",
+  "بصل",
+  "بندوره",
+  "مخلل",
+  "ثوم",
+  "سكر",
+  "خفيف",
+  "جنب",
+  "قديش",
+  "سعر",
+  "بكم",
+  "مكونات",
+  "وصف",
+]);
+
+function stripAl(word: string): string {
+  return word.startsWith("ال") && word.length > 3 ? word.slice(2) : word;
+}
+
+function tokenizeQuery(q: string): string[] {
+  return q
+    .split(" ")
+    .map((w) => stripAl(w.trim()))
+    .filter(
+      (w) => w.length >= 2 && !STOP_WORDS.has(w) && !STOP_WORDS.has(`ال${w}`)
+    );
+}
+
+function extractOrderNotes(rawText: string): string | undefined {
+  const q = applyColloquialMap(normalizeText(rawText));
+  const notes: string[] = [];
+
+  if (q.includes("بدون بصل")) notes.push("بدون بصل");
+  if (q.includes("بدون بندوره")) notes.push("بدون بندورة");
+  if (q.includes("بدون مخلل")) notes.push("بدون مخلل");
+  if (q.includes("بدون ثوم")) notes.push("بدون ثوم");
+  if (q.includes("بدون فلفل")) notes.push("بدون فلفل");
+  if (q.includes("بدون جبن")) notes.push("بدون جبنة");
+  if (q.includes("بدون سكر")) notes.push("بدون سكر");
+  if (q.includes("سكر خفيف")) notes.push("سكر خفيف");
+  if (q.includes("صوص ع جنب") || q.includes("صوص على جنب")) {
+    notes.push("الصوص على جنب");
+  }
+  if (q.includes("كريما وجبن") || q.includes("جبنه زياده")) {
+    notes.push("إضافة كريما وجبنة (+10 ₪)");
+  }
+  if (q.includes("حار") || q.includes("سبايسي")) notes.push("حار");
+
+  if (q.includes("ميديم رير") || q.includes("medium rare")) {
+    notes.push("درجة الاستواء: ميديم رير");
+  } else if (q.includes("ميديم ويل") || q.includes("medium well")) {
+    notes.push("درجة الاستواء: ميديم ويل");
+  } else if (
+    q.includes("ميديم") ||
+    q.includes("medium") ||
+    q.includes("وسط")
+  ) {
+    notes.push("درجة الاستواء: ميديم");
+  } else if (
+    q.includes("ويل دن") ||
+    q.includes("well done") ||
+    q.includes("ناضج") ||
+    q.includes("مستوي منيح")
+  ) {
+    notes.push("درجة الاستواء: ويل دن");
+  }
+
+  if (q.includes("دارك")) notes.push("دارك");
+  if (q.includes("وايت") && q.includes("موكا")) notes.push("وايت");
+  if (q.includes("بطاطا حلوه")) notes.push("بطاطا حلوة");
+  if (q.includes("بيكان")) notes.push("بيكان");
+  if (q.includes("قرفه")) notes.push("قرفة");
+  if (q.includes("كندر")) notes.push("كندر");
+  if (q.includes("لوتس")) notes.push("لوتس");
+  if (q.includes("بستاشيو") || q.includes("فستق")) notes.push("بستاشيو");
+  if (q.includes("فيريرو")) notes.push("فيريرو");
+  if (q.includes("حشوه دبي") || q.includes("دبي")) notes.push("حشوة دبي");
+  if (q.includes("اوريو")) notes.push("أوريو");
+  if (q.includes("مشوي") && !q.includes("دجاج مشوي")) notes.push("مشوي");
+  if (q.includes("مقلي") && !q.includes("كبه") && !q.includes("فطر")) {
+    notes.push("مقلي");
+  }
+
+  return notes.length > 0 ? Array.from(new Set(notes)).join("، ") : undefined;
+}
+
+function isInfoMissing(desc: string): boolean {
+  const norm = normalizeText(desc);
+  return norm.includes("اسال المطعم");
+}
+
+function scoreItemMatch(item: MenuItem, q: string, tokens: string[]): number {
+  const nameNorm = normalizeText(item.name);
+  const nameNoAl = nameNorm.split(" ").map(stripAl).join(" ");
+  const enNorm = item.nameEn ? normalizeText(item.nameEn) : "";
+  const qNoAl = q.split(" ").map(stripAl).join(" ");
+
+  if (q === nameNorm || qNoAl === nameNoAl || (enNorm && q === enNorm)) {
+    return 100;
+  }
+
+  if (nameNorm.length >= 4 && (q.includes(nameNorm) || qNoAl.includes(nameNoAl))) {
+    return 80 + Math.min(18, nameNoAl.length);
+  }
+  if (enNorm.length >= 4 && q.includes(enNorm)) {
+    return 82;
+  }
+
+  if (tokens.length === 0) return 0;
+
+  const itemWords = nameNoAl.split(" ").filter((w) => w.length >= 2);
+  const enWords = enNorm.split(" ").filter((w) => w.length >= 2);
+  let matchedWords = 0;
+
+  for (const tok of tokens) {
+    if (
+      itemWords.some((iw) => iw === tok || (tok.length >= 4 && iw.includes(tok))) ||
+      enWords.some((ew) => ew === tok)
+    ) {
+      matchedWords += 1;
+    }
+  }
+
+  if (matchedWords === 0) return 0;
+
+  if (matchedWords === tokens.length) {
+    return 65 - Math.max(0, itemWords.length - matchedWords) * 5;
+  }
+
+  if (matchedWords >= 2) {
+    return 35 + matchedWords * 6;
+  }
+
+  return 18;
+}
+
+const CATEGORY_ALIASES: { category: string; keywords: string[] }[] = [
+  { category: "الافطارات", keywords: ["افطار", "فطور", "فطوره", "breakfast"] },
+  { category: "القلايات", keywords: ["قلايه", "قلايات", "شكشوكه", "اومليت"] },
+  { category: "صاجيات", keywords: ["صاجيه", "صاجيات", "صواني", "كفته"] },
+  { category: "طابون البارون", keywords: ["طابون", "منقوشه", "مناقيش", "صفيحه", "فوكاتشا", "معجنات", "فطاير"] },
+  { category: "بيتزا البارون", keywords: ["بيتزا", "pizza"] },
+  { category: "ساندويشات دجاج", keywords: ["ساندويش دجاج", "ساندويشات دجاج", "سندويشات", "طعجه"] },
+  { category: "ساندويشات اللحوم", keywords: ["ساندويشات لحوم", "ساندويش لحم", "برجر", "burger"] },
+  { category: "المقبلات الساخنة", keywords: ["مقبلات ساخنه", "مقبلات سخنه", "تغميس", "اصابع"] },
+  { category: "مقبلات باردة", keywords: ["مقبلات بارده", "حمص", "متبل", "يلنجي"] },
+  { category: "سلطات البارون", keywords: ["سلطه", "سلطات", "salad", "خفيف", "دايت", "صحي", "رجيم"] },
+  { category: "الوجبات الرئيسية", keywords: ["وجبات رئيسيه", "وجبه", "رئيسيه"] },
+  { category: "وجبات اللحوم", keywords: ["وجبات لحوم", "ستيك", "steak", "منسف", "خاروف", "قدره"] },
+  { category: "من إيطاليا", keywords: ["ايطاليا", "باستا", "معكرونه", "مكرونه", "فيتوتشيني", "لازانيا", "سباغيتي", "رافيولي", "pasta"] },
+  { category: "الأسماك", keywords: ["اسماك", "سمك", "بحري", "جمبري", "سالمون", "كلماري", "دنيس", "seafood"] },
+  { category: "مكس جريل", keywords: ["مكس جريل", "مشاوي", "شقف", "ريش", "فحم", "كباب", "عرايس", "grill"] },
+  { category: "الحلويات", keywords: ["حلويات", "حلو", "حلي", "كيك", "تشيز كيك", "dessert"] },
+  { category: "المشروبات الساخنة", keywords: ["مشروبات ساخنه", "مشروب ساخن", "سخن", "دافي", "قهوه", "شاي", "كابتشينو", "لاتيه ساخن", "coffee"] },
+  { category: "عصائر فرش", keywords: ["عصائر فرش", "عصير فرش", "عصير طازج", "ليموناضه", "كركديه"] },
+  { category: "عصائر طبيعية", keywords: ["عصائر طبيعيه", "عصير طبيعي", "عصير"] },
+  { category: "كوكتيل البارون", keywords: ["كوكتيل"] },
+  { category: "موهيتو البارون", keywords: ["موهيتو", "mojito"] },
+  { category: "ميلك شيك", keywords: ["ميلك شيك", "milkshake", "شيك", "بوظه", "ايس كريم"] },
+  { category: "ماتشا البارون", keywords: ["ماتشا", "matcha"] },
+  { category: "مزيج الآيسات الفاخر", keywords: ["ايس", "مثلج", "بارد", "iced", "ايسات"] },
+  { category: "فرابيه", keywords: ["فرابيه", "frappe"] },
+  { category: "Velvet Magic", keywords: ["فيلفيت", "velvet"] },
+  { category: "Healthy Drinks", keywords: ["healthy", "مشروب صحي", "جرين جوس", "ريد جوس"] },
+  { category: "الأراجيل الكلاسيكية", keywords: ["اراجيل كلاسيك", "ارجيله", "اراجيل", "معسل"] },
+  { category: "خلطات البارون", keywords: ["خلطات البارون", "خلطه ارجيله"] },
+  { category: "أرجيلة البارون الخاصة", keywords: ["ارجيله البارون"] },
+];
+
+function findMatchingCategories(q: string): string[] {
+  const matched: string[] = [];
+  for (const entry of CATEGORY_ALIASES) {
+    if (entry.keywords.some((kw) => q.includes(normalizeText(kw)))) {
+      matched.push(entry.category);
+    }
+  }
+  return matched;
+}
+
+interface DrinkPairingRecommendation {
+  drinks: MenuItem[];
+  pitch: string;
+  quickReplies: string[];
+}
+
+function getCoOrderedDrinks(
+  orders: Order[],
+  menu: MenuItem[],
+  orderedItem: MenuItem
+): MenuItem[] {
+  const barAvailable = menu.filter((m) => m.station === "bar" && m.available);
+  if (orders.length === 0 || barAvailable.length === 0) return [];
+
+  const menuById = new Map(menu.map((m) => [m.id, m]));
+  const barById = new Map(barAvailable.map((m) => [m.id, m]));
+  const scores = new Map<string, number>();
+
+  for (const order of orders) {
+    const hasExactDish = order.items.some(
+      (oi) => oi.menuItemId === orderedItem.id
+    );
+    const hasSameCategory = order.items.some(
+      (oi) => menuById.get(oi.menuItemId)?.category === orderedItem.category
+    );
+
+    if (!hasExactDish && !hasSameCategory) continue;
+
+    // Prioritize drinks ordered alongside the exact same dish over same category
+    const weight = hasExactDish ? 3 : 1;
+    for (const oi of order.items) {
+      if (oi.station !== "bar") continue;
+      if (!barById.has(oi.menuItemId)) continue;
+      scores.set(
+        oi.menuItemId,
+        (scores.get(oi.menuItemId) ?? 0) + weight * Math.max(1, oi.quantity)
+      );
+    }
+  }
+
+  return Array.from(scores.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([id]) => barById.get(id)!)
+    .filter(Boolean);
+}
+
+function pickAvailableDrinksByNames(
+  barAvailable: MenuItem[],
+  preferredNames: string[],
+  coOrderedFirst: MenuItem[] = []
+): MenuItem[] {
+  const picked: MenuItem[] = [];
+  const seenIds = new Set<string>();
+
+  for (const drink of coOrderedFirst) {
+    if (picked.length >= 3) break;
+    if (!seenIds.has(drink.id) && drink.available) {
+      seenIds.add(drink.id);
+      picked.push(drink);
+    }
+  }
+
+  for (const name of preferredNames) {
+    if (picked.length >= 3) break;
+    const match = barAvailable.find(
+      (m) => !seenIds.has(m.id) && m.name.includes(name)
+    );
+    if (match) {
+      seenIds.add(match.id);
+      picked.push(match);
+    }
+  }
+
+  for (const fallbackName of ["ليمون ونعنع", "موهيتو صودا", "كلاسيك موهيتو نعنع", "شاي أسود"]) {
+    if (picked.length >= 3) break;
+    const match = barAvailable.find(
+      (m) => !seenIds.has(m.id) && m.name.includes(fallbackName)
+    );
+    if (match) {
+      seenIds.add(match.id);
+      picked.push(match);
+    }
+  }
+
+  return picked.slice(0, 3);
+}
+
+function buildFoodDrinkPairing(
+  menu: MenuItem[],
+  orderedItem: MenuItem,
+  orders: Order[] = []
+): DrinkPairingRecommendation {
+  const barAvailable = menu.filter((m) => m.station === "bar" && m.available);
+  const customCola = barAvailable.find(
+    (m) => m.name.includes("كولا") || m.name.includes("بيبسي")
+  );
+  const colaPrefix = customCola ? [customCola.name] : [];
+
+  let preferredNames: string[];
+  let contextPhrase: string;
+  let emoji = "🍹";
+
+  if (
+    orderedItem.category === "مكس جريل" ||
+    orderedItem.category === "وجبات اللحوم" ||
+    orderedItem.category === "مقبلات باردة" ||
+    orderedItem.name.includes("منسف") ||
+    orderedItem.name.includes("قدرة") ||
+    orderedItem.name.includes("كباب") ||
+    orderedItem.name.includes("شقف")
+  ) {
+    preferredNames = [...colaPrefix, "لبن عيران", "ليمون ونعنع", "موهيتو صودا"];
+    contextPhrase = "مع المشاوي واللحوم";
+    emoji = "🥛🍋";
+  } else if (orderedItem.category === "الأسماك") {
+    preferredNames = ["ليمون ونعنع", "ليموناضة", "كلاسيك موهيتو نعنع"];
+    contextPhrase = "مع المأكولات البحرية";
+    emoji = "🍋";
+  } else if (orderedItem.category === "سلطات البارون" || orderedItem.healthy) {
+    preferredNames = ["جرين جوس", "ريد جوس", "رمان"];
+    contextPhrase = "مع الخيارات الصحية والخفيفة";
+    emoji = "🥬";
+  } else if (
+    orderedItem.category === "الافطارات" ||
+    orderedItem.category === "القلايات" ||
+    orderedItem.category === "صاجيات" ||
+    orderedItem.category === "طابون البارون"
+  ) {
+    if (orderedItem.name.includes("إفطار فلسطيني")) {
+      preferredNames = ["برتقال", "كابتشينو", "ليمون ونعنع"];
+    } else if (orderedItem.name.includes("إفطار البارون")) {
+      preferredNames = ["شاي أسود", "كابتشينو", "قهوة عربية"];
+    } else {
+      preferredNames = ["شاي أسود", "برتقال", "كابتشينو"];
+    }
+    contextPhrase = "مع الفطور والمعجنات";
+    emoji = "☕🍊";
+  } else if (orderedItem.category === "الحلويات") {
+    preferredNames = ["قهوة عربية", "كابتشينو", "آيس سبانش لاتيه"];
+    contextPhrase = "مع الحلويات";
+    emoji = "☕";
+  } else if (orderedItem.itemType === "أراجيل") {
+    preferredNames = ["شاي أسود", "ليمون ونعنع", "آيس أمريكانو"];
+    contextPhrase = "مع الأرجيلة";
+    emoji = "☕🍋";
+  } else if (
+    orderedItem.category === "ساندويشات دجاج" ||
+    orderedItem.category === "ساندويشات اللحوم" ||
+    orderedItem.category === "بيتزا البارون" ||
+    orderedItem.category === "المقبلات الساخنة"
+  ) {
+    preferredNames = [...colaPrefix, "موهيتو صودا", "ليمون ونعنع", "كلاسيك موهيتو نعنع"];
+    contextPhrase = "مع الساندويشات والوجبات السريعة";
+    emoji = "🥤🍋";
+  } else {
+    preferredNames = [...colaPrefix, "كلاسيك موهيتو نعنع", "موهيتو صودا", "فراولة ليموناضة"];
+    contextPhrase = "مع الوجبات الرئيسية والباستا";
+    emoji = "🍹";
+  }
+
+  const coOrdered = getCoOrderedDrinks(orders, menu, orderedItem);
+  const drinks = pickAvailableDrinksByNames(barAvailable, preferredNames, coOrdered);
+  const firstDrink = drinks[0];
+  const secondDrink = drinks[1];
+  const hasRealHistoryMatch = coOrdered.length > 0;
+
+  let pitch = "بتحبوا تشربوا إشي مع الطلب؟";
+  if (firstDrink && secondDrink) {
+    pitch = hasRealHistoryMatch
+      ? `بحسب طلبات ضيوفنا، أكثر مشروبات بطلبوها ${contextPhrase} مع «${orderedItem.name}» هي «${firstDrink.name}» (${firstDrink.price} ${CURRENCY_LABEL}) أو «${secondDrink.name}» (${secondDrink.price} ${CURRENCY_LABEL}) — بتحبوا تطلبوا واحد؟ ${emoji}`
+      : `إذا بتحبوا، أكثر مشروبات بطلبوها ضيوفنا ${contextPhrase} هي «${firstDrink.name}» (${firstDrink.price} ${CURRENCY_LABEL}) أو «${secondDrink.name}» (${secondDrink.price} ${CURRENCY_LABEL}) — جداً مناسبين مع «${orderedItem.name}»، بتحبوا تطلبوا واحد؟ ${emoji}`;
+  } else if (firstDrink) {
+    pitch = hasRealHistoryMatch
+      ? `بحسب طلبات ضيوفنا، أكثر مشروب بطلبوه ${contextPhrase} مع «${orderedItem.name}» هو «${firstDrink.name}» (${firstDrink.price} ${CURRENCY_LABEL}) — بتحبوا تطلبوه؟ ${emoji}`
+      : `إذا بتحبوا، أكثر مشروب بطلبوه ضيوفنا ${contextPhrase} هو «${firstDrink.name}» (${firstDrink.price} ${CURRENCY_LABEL}) — جداً مناسب مع «${orderedItem.name}»، بتحبوا تطلبوه؟ ${emoji}`;
+  }
+
+  const isSteak = orderedItem.options?.includes("درجة الاستواء");
+  const drinkQuickReplies = drinks.slice(0, 2).map((d) => `ضيف ${d.name}`);
+  const quickReplies = isSteak
+    ? ["ميديم", "ويل دن", ...drinkQuickReplies.slice(0, 1), "لا شكراً، بس الأكل"]
+    : [...drinkQuickReplies, "لا شكراً، بس الأكل", "اعتماد الطلب ✓"];
+
+  return { drinks, pitch, quickReplies };
+}
+
+export function buildPairingFollowUpMessage(
+  menu: MenuItem[],
+  addedItem: MenuItem,
+  currentCart: OrderItem[] = [],
+  orders: Order[] = []
+): ChatMessage | null {
+  if (
+    !addedItem.available ||
+    addedItem.needsPriceCheck ||
+    addedItem.itemType === "مشروبات"
+  ) {
+    return null;
+  }
+
+  const hasDrinkInCart = currentCart.some((c) => c.station === "bar");
+  if (hasDrinkInCart) {
+    return null;
+  }
+
+  const pairing = buildFoodDrinkPairing(menu, addedItem, orders);
+  if (pairing.drinks.length === 0) return null;
+
+  return {
+    id: `bot-pairing-${Date.now()}`,
+    role: "bot",
+    text: `ذوقكم رائع! ضفتلكم «${addedItem.name}» (${addedItem.price} ${CURRENCY_LABEL}) للسلة ✓\n${pairing.pitch}`,
+    timestamp: new Date().toISOString(),
+    suggestedItems: pairing.drinks,
+    quickReplies: pairing.quickReplies,
+  };
+}
+
+export function generateBotReply(
+  userText: string,
+  menu: MenuItem[],
+  tableCode: string,
+  history: ChatMessage[] = [],
+  currentCart: OrderItem[] = [],
+  orders: Order[] = []
+): ChatMessage {
+  const rawNorm = normalizeText(userText);
+  const q = applyColloquialMap(rawNorm);
+  const availableItems = menu.filter((item) => item.available);
+  const notes = extractOrderNotes(userText);
+
+  // 0. Greetings & Colloquial Thanks
+  if (
+    q === "مرحبا" ||
+    q === "اهلا" ||
+    q === "السلام عليكم" ||
+    q === "صباح الخير" ||
+    q === "مساء الخير" ||
+    q.includes("يعطيك العافيه") ||
+    q === "هلا" ||
+    q === "هاي"
+  ) {
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: `يا مية أهلاً وسهلاً فيكم بـ ${RESTAURANT_FULL_NAME} ✦ الله يعافيكم، تفضلوا احكولي شو بتحبوا تطلبوا اليوم؟`,
+      timestamp: new Date().toISOString(),
+      quickReplies: DEFAULT_QUICK_REPLIES,
+    };
+  }
+
+  if (q === "شكرا" || q === "يسلمو" || q === "مشكور" || q.includes("يسلموا")) {
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: "ولو، صحتين وهناء! أنا هون تحت أمركم بأي وقت ✦",
+      timestamp: new Date().toISOString(),
+      quickReplies: ["شو المشهور؟", "بدي مشروب بارد"],
+    };
+  }
+
+  // 1. Order Confirmation Intent
+  if (
+    q.includes("اكد الطلب") ||
+    q.includes("تاكيد الطلب") ||
+    q.includes("اعتماد الطلب") ||
+    q.includes("ابعت الطلب") ||
+    q.includes("ارسل الطلب") ||
+    q.includes("خلصنا") ||
+    q === "خلص" ||
+    q === "اكد"
+  ) {
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: "تمام، وصّلت طلبكم وهسّا ببلّشوا بتجهيزه إلكم! صحتين وهناء مقدماً ✦",
+      timestamp: new Date().toISOString(),
+      confirmOrderIntent: true,
+    };
+  }
+
+  // 1b. Polite decline to drink/dessert upsell ("لا شكراً، بس الأكل" / "ما بدي مشروب")
+  if (
+    q.includes("لا شكرا") ||
+    q.includes("بس الاكل") ||
+    q.includes("ما بدي مشروب") ||
+    q.includes("بدون مشروب") ||
+    q === "لا" ||
+    q === "لأ"
+  ) {
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: "ولا يهمّكم! طلبكم جاهز ومحفوظ بالسلة ✦ بتحبوا تضيفوا إشي تاني، ولا نعتمد الطلب الآن؟",
+      timestamp: new Date().toISOString(),
+      quickReplies: ["اعتماد الطلب ✓", "شو عندكم حلويات؟", "شو المشهور؟"],
+    };
+  }
+
+  // 2a. Post-Meal Customer Issue Reports (delay, taste, missing items, cold food)
+  const reportTags: string[] = [];
+  if (
+    /\bطول\b/.test(q) ||
+    q.includes("طولت") ||
+    q.includes("تاخر") ||
+    q.includes("اتأخر") ||
+    q.includes("اتاخرت") ||
+    q.includes("بطيء") ||
+    q.includes("وين الاكل") ||
+    q.includes("وين الطلب")
+  ) {
+    reportTags.push("الطلب طوّل / تأخر");
+  }
+  if (
+    q.includes("ناقص") ||
+    q.includes("نقص") ||
+    q.includes("نسيتو") ||
+    q.includes("نسيتوا") ||
+    q.includes("ما وصل") ||
+    q.includes("ما اجا")
+  ) {
+    reportTags.push("ناقص إشي بالطلب");
+  }
+  if (
+    rawNorm.includes("مش زاكي") ||
+    rawNorm.includes("مو زاكي") ||
+    rawNorm.includes("مش طيب") ||
+    rawNorm.includes("مش عاجب") ||
+    rawNorm.includes("ما عجب") ||
+    q.includes("مش عاجب") ||
+    q.includes("ما عجب") ||
+    q.includes("مالح") ||
+    q.includes("محروق") ||
+    q.includes("مش مستوي") ||
+    q.includes("زفر") ||
+    q.includes("طعمه مش")
+  ) {
+    reportTags.push("الأكل مش عاجبني");
+  }
+  if (
+    (rawNorm.includes("بارد") || rawNorm.includes("بارده")) &&
+    !q.includes("مشروب") &&
+    !q.includes("عصير") &&
+    !q.includes("ايس") &&
+    !q.includes("موهيتو") &&
+    !q.includes("سلطه") &&
+    !q.includes("مقبلات")
+  ) {
+    reportTags.push("الأكل وصل بارد");
+  }
+
+  if (reportTags.length > 0) {
+    const tagSummary = reportTags.join("، ");
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: `نعتذر جداً منكم في ${RESTAURANT_FULL_NAME} ✦ وصل بلاغكم فوراً للإدارة والكابتن بخصوص (${tagSummary}) على طاولة ${tableCode}، ورح نتابع الموضوع حالاً لنرضيكم.`,
+      timestamp: new Date().toISOString(),
+      serviceTag: `بلاغ طاولة ${tableCode} للإدارة: ${tagSummary}`,
+      issueReport: {
+        tags: reportTags,
+        summary: tagSummary,
+      },
+      quickReplies: ["أرسل تقييم مفصّل ⭐", "بدي صوص إضافي", "شو المشهور؟"],
+    };
+  }
+
+  if (
+    q.includes("بدي اقيم") ||
+    q.includes("اقيم الاكل") ||
+    q.includes("ارسل تقييم") ||
+    q.includes("تقرير بعد الاكل") ||
+    q.includes("عندي ملاحظه") ||
+    q.includes("عندي شكوي")
+  ) {
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: `أكيد، رأيكم وملاحظاتكم بتهمّنا جداً في ${RESTAURANT_FULL_NAME} ✦ تقدروا تختاروا النجوم وتحددوا أي ملاحظة (مثل تأخير أو نقص بالطلب أو رأيكم بالطعم) لتصل للإدارة فوراً:`,
+      timestamp: new Date().toISOString(),
+      requestFeedbackForOrderId: `chat-report-${tableCode}`,
+    };
+  }
+
+  // 2. Service Requests
+  if (q.includes("فحم") || (q.includes("تبديل") && q.includes("ارجيله"))) {
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: `أكيد، ولا يهمّكم! بعتنا تنبيه فوري لقسم الأراجيل لتبديل الفحم على طاولة ${tableCode}.`,
+      timestamp: new Date().toISOString(),
+      serviceTag: `خدمة الطاولة · تبديل فحم الأرجيلة (طاولة ${tableCode})`,
+      quickReplies: ["بدي مشروب بارد", "تمام، أكّد الطلب ✓"],
+    };
+  }
+
+  if (q.includes("حساب") || q.includes("فاتوره") || q.includes("شيك")) {
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: `حاضرين! أبلغنا الكابتن بإحضار الفاتورة لطاولة ${tableCode} خلال لحظات ✦`,
+      timestamp: new Date().toISOString(),
+      serviceTag: `خدمة الطاولة · طلب الفاتورة (طاولة ${tableCode})`,
+      quickReplies: ["شو عندكم حلويات؟", "قهوة عربية"],
+    };
+  }
+
+  if (
+    q.includes("صوص") ||
+    q.includes("منديل") ||
+    q.includes("مناديل") ||
+    q.includes("كاسه مي") ||
+    q === "مي" ||
+    q.includes("ماء")
+  ) {
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: `من عيوني! وصلت ملاحظتكم لفريق الضيافة لطاولة ${tableCode} وسيكون عندكم فوراً.`,
+      timestamp: new Date().toISOString(),
+      serviceTag: `خدمة الطاولة · طلب ضيافة للطاولة ${tableCode}`,
+      quickReplies: ["تمام، أكّد الطلب ✓", "بدي مشروب بارد"],
+    };
+  }
+
+  if (q.includes("عيد ميلاد")) {
+    const bdayItems = availableItems.filter((m) => m.name.includes("عيد ميلاد"));
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: "كل عام وأنتم بخير مقدماً 🎉 عنا باقتين للاحتفال بعيد الميلاد في قصر البارون (تشمل قطعة الكيك):",
+      timestamp: new Date().toISOString(),
+      suggestedItems: bdayItems,
+      quickReplies: ["بدي خدمة عيد ميلاد", "بدي عيد ميلاد البارون"],
+    };
+  }
+
+  // 2b. Allergy / Tax inquiries
+  if (q.includes("حساسيه") || q.includes("مكسرات") || q.includes("جلوتين") || q.includes("الرجي")) {
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: "مهم جداً سلامتكم ✦ نقدر نبحث لكم عن مكونات كل صنف مذكور بالمنيو (مثل المكسرات أو المأكولات البحرية أو الأجبان)، وبالنسبة للأصناف التي مكوناتها غير مفصّلة بالمنيو أو حساسية الجلوتين نؤكد لكم مباشرة مع الشيف قبل تحضير الطلب.",
+      timestamp: new Date().toISOString(),
+      quickReplies: ["خيارات صحية", "سلطة عربية", "شو مكونات صاجية حلومي؟"],
+    };
+  }
+
+  if (q.includes("ضريبه") || q.includes("رسوم خدمه")) {
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: `الأسعار المعروضة هي الأسعار بالشيكل (${CURRENCY_LABEL}) كما وردت في المنيو المطبوع لقصر البارون، وللتأكد من تفاصيل الضريبة أو رسوم الخدمة تقدر تسأل الكابتن مباشرة ✦`,
+      timestamp: new Date().toISOString(),
+      quickReplies: ["شو المشهور؟", "اعتماد الطلب ✓"],
+    };
+  }
+
+  // 3. Budget Filter
+  const budgetMatch = q.match(/(?:اقل من|ارخص من|تحت|ميزانيه)\s*(\d+)/);
+  if (budgetMatch) {
+    const maxPrice = Number(budgetMatch[1]);
+    const isDrinkReq = q.includes("مشروب") || q.includes("عصير") || q.includes("قهوه");
+    const isDessertReq = q.includes("حلو") || q.includes("كيك");
+    const filtered = availableItems.filter((m) => {
+      if (m.needsPriceCheck || m.price <= 0 || m.price > maxPrice) return false;
+      if (isDrinkReq) return m.itemType === "مشروبات";
+      if (isDessertReq) return m.itemType === "حلويات";
+      return m.itemType === "أكل";
+    });
+    const picks = filtered.slice(0, 5);
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text:
+        picks.length > 0
+          ? `آه، هاي خيارات مميزة بسعر ${maxPrice} ${CURRENCY_LABEL} أو أقل (متوفر عندنا ${filtered.length} صنف ضمن هالميزانية):`
+          : `لأ، ما لقيت أصناف بسعر ${maxPrice} ${CURRENCY_LABEL} أو أقل في هذا القسم — تقدر ترفع الميزانية أو تتصفح المنيو.`,
+      timestamp: new Date().toISOString(),
+      suggestedItems: picks,
+      quickReplies: ["شو المشهور؟", "بدي مشروب بارد"],
+    };
+  }
+
+  // 4. Contextual Short Affirmative ("آه", "نعم", "تمام", "جيبلي منه")
+  const lastBot = [...history].reverse().find((m) => m.role === "bot");
+  if (
+    q === "اه" ||
+    q === "ايوه" ||
+    q === "نعم" ||
+    q === "تمام" ||
+    q === "ماشي" ||
+    q === "حاضر" ||
+    q === "اكيد" ||
+    q === "اوك" ||
+    q === "اوكي" ||
+    q === "يا ريت" ||
+    q === "بليز" ||
+    q === "اه بدي" ||
+    q === "نعم بدي" ||
+    q.includes("جيبلي منه") ||
+    q.includes("حطلي منه") ||
+    q.includes("بدي ياه") ||
+    q.includes("بدي ياها") ||
+    q.includes("ضيفه") ||
+    q.includes("ضيفها")
+  ) {
+    const suggested = lastBot?.suggestedItems?.[0];
+    if (suggested && suggested.available && !suggested.needsPriceCheck) {
+      const pairingAfterAdd =
+        suggested.itemType !== "مشروبات" &&
+        !currentCart.some((c) => c.station === "bar")
+          ? buildFoodDrinkPairing(menu, suggested, orders)
+          : null;
+
+      if (pairingAfterAdd && pairingAfterAdd.drinks.length > 0) {
+        return {
+          id: `bot-${Date.now()}`,
+          role: "bot",
+          text: `تم! ضفتلكم «${suggested.name}» (${suggested.price} ${CURRENCY_LABEL}) على طلبكم ✓\n${pairingAfterAdd.pitch}`,
+          timestamp: new Date().toISOString(),
+          cartActions: [{ type: "add", item: suggested, quantity: 1 }],
+          suggestedItems: pairingAfterAdd.drinks,
+          quickReplies: pairingAfterAdd.quickReplies,
+        };
+      }
+
+      return {
+        id: `bot-${Date.now()}`,
+        role: "bot",
+        text: `تم! ضفتلكم «${suggested.name}» (${suggested.price} ${CURRENCY_LABEL}) على طلبكم ✓\nتحبوا تضيفوا إشي تاني، ولا نعتمد الطلب الآن؟`,
+        timestamp: new Date().toISOString(),
+        cartActions: [{ type: "add", item: suggested, quantity: 1 }],
+        quickReplies: ["اعتماد الطلب ✓", "شو عندكم حلويات؟"],
+      };
+    }
+  }
+
+  // 5. Availability / Yes-No Colloquial Check ("موجود فلافل؟", "في منسف؟", "عندكم سوشي؟")
+  const tokens = tokenizeQuery(q);
+  const scored = menu
+    .map((item) => ({ item, score: scoreItemMatch(item, q, tokens) }))
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score);
+
+  const top = scored[0];
+  const strongMatches = scored.filter((s) => s.score >= 55);
+
+  const hasOrderVerb =
+    q.startsWith("بدي") ||
+    q.startsWith("هات") ||
+    q.startsWith("جيب") ||
+    q.startsWith("اعطيني") ||
+    q.startsWith("حطلي") ||
+    q.startsWith("سجلي") ||
+    q.includes("اضف") ||
+    q.includes("ضيف");
+
+  const isAvailabilityCheck =
+    !hasOrderVerb &&
+    (q.includes("موجود") ||
+      q.includes("متوفر") ||
+      q.includes("بتعملوا") ||
+      q.includes("بتبيعوا") ||
+      q.includes("بلاقي") ||
+      q.includes("ضال") ||
+      q.startsWith("في ") ||
+      q.startsWith("عندكم ") ||
+      q.startsWith("عنا "));
+
+  const matchedCategories = findMatchingCategories(q);
+
+  if (isAvailabilityCheck && tokens.length > 0 && matchedCategories.length === 0) {
+    // Case A: Exact or strong dish match found by name
+    if (top && top.score >= 55) {
+      const item = top.item;
+      if (!item.available) {
+        const alt = availableItems.find((m) => m.category === item.category);
+        return {
+          id: `bot-${Date.now()}`,
+          role: "bot",
+          text: `لأ والله، حالياً «${item.name}» مش متوفر.${
+            alt ? ` بس عنا «${alt.name}» (${alt.price} ${CURRENCY_LABEL}) متوفر الآن، تحبوا أضيفه؟` : ""
+          }`,
+          timestamp: new Date().toISOString(),
+          suggestedItems: alt ? [alt] : [item],
+          quickReplies: alt ? [`بدي ${alt.name}`, "شو المشهور؟"] : ["شو المشهور؟"],
+        };
+      }
+
+      if (item.needsPriceCheck) {
+        return {
+          id: `bot-${Date.now()}`,
+          role: "bot",
+          text: `آه موجود «${item.name}» (${item.description})، بس سعره مش محدد بالمنيو المطبوع وبنأكّده لكم من المطعم قبل التثبيت ✦`,
+          timestamp: new Date().toISOString(),
+          suggestedItems: [item],
+          quickReplies: ["دجاج البارون", "تشيكن روزيه"],
+        };
+      }
+
+      return {
+        id: `bot-${Date.now()}`,
+        role: "bot",
+        text: `آه موجود! عنا «${item.name}» بـ ${item.price} ${CURRENCY_LABEL}${
+          item.options ? ` (${item.options})` : ""
+        } ✓ تحب أضيفلك واحد عالطلب؟`,
+        timestamp: new Date().toISOString(),
+        suggestedItems: [item],
+        quickReplies: [`بدي ${item.name}`, "لأ شكراً، شو المشهور؟"],
+      };
+    }
+
+    // Case B: Not a standalone dish, check if it exists inside descriptions/ingredients (e.g. "موجود فلافل؟" -> inside إفطار فلسطيني)
+    const ingredientHits = availableItems.filter((m) => {
+      const hay = normalizeText(`${m.name} ${m.description} ${m.options ?? ""}`);
+      return tokens.every((t) => hay.includes(t));
+    });
+
+    if (ingredientHits.length > 0) {
+      const first = ingredientHits[0];
+      const searchWord = tokens.join(" ");
+      return {
+        id: `bot-${Date.now()}`,
+        role: "bot",
+        text: `ما عنا صنف «${searchWord}» لحاله بالمنيو، بس موجود ضمن «${first.name}» (${first.price} ${CURRENCY_LABEL}${
+          first.options ? ` · ${first.options}` : ""
+        }) — تحبوا تطلبوه أو تشوفوه؟`,
+        timestamp: new Date().toISOString(),
+        suggestedItems: ingredientHits.slice(0, 3),
+        quickReplies: [`بدي ${first.name}`, "شو المشهور؟"],
+      };
+    }
+
+    // Case C: Not found anywhere in the 282-item menu -> Clear honest "لأ"
+    const missingTerm = tokens.join(" ");
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: `لأ والله، ما عنا «${missingTerm}» في منيو ${RESTAURANT_FULL_NAME} حالياً 😅\nتقدروا تفتحوا زر «المنيو» فوق أو تسألوني مثلاً عن الفطور، الساندويشات، البيتزا، أو المشروبات.`,
+      timestamp: new Date().toISOString(),
+      quickReplies: DEFAULT_QUICK_REPLIES,
+    };
+  }
+
+  // 6. Specific Item Inquiry ("شو مكونات ...؟" / "قديش سعر ...؟")
+  const isAskingInfoOnly =
+    q.includes("مكونات") ||
+    q.includes("شو فيه") ||
+    q.includes("ايش فيه") ||
+    q.includes("قديش") ||
+    q.includes("سعر") ||
+    q.includes("بكم") ||
+    q.includes("كم حق");
+
+  if (top && top.score >= 50 && isAskingInfoOnly) {
+    const item = top.item;
+    if (item.needsPriceCheck) {
+      return {
+        id: `bot-${Date.now()}`,
+        role: "bot",
+        text: `«${item.name}» (${item.nameEn}) — ${item.description}.\nملاحظة: سعر هذا الصنف غير مذكور في المنيو المطبوع، نقدر نأكدلكم السعر من المطعم قبل إضافته ✦`,
+        timestamp: new Date().toISOString(),
+        suggestedItems: [item],
+        quickReplies: ["دجاج البارون", "تشيكن روزيه"],
+      };
+    }
+
+    if (isInfoMissing(item.description)) {
+      return {
+        id: `bot-${Date.now()}`,
+        role: "bot",
+        text: `«${item.name}» سعره ${item.price} ${CURRENCY_LABEL}، ولكن تفاصيل مكوناته مش مكتوبة بالمنيو المطبوع (مكتوب: اسأل المطعم). تحبوا أسأل الشيف أو أضيفه لطلبكم؟`,
+        timestamp: new Date().toISOString(),
+        suggestedItems: [item],
+        quickReplies: [`أضف ${item.name}`, "شو المشهور؟"],
+      };
+    }
+
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: `«${item.name}» بـ ${item.price} ${CURRENCY_LABEL} — المكونات: ${item.description}${
+        item.options ? ` (${item.options})` : ""
+      }.\nتحبوا أضيفه لطلبكم${notes ? ` (${notes})` : ""}؟`,
+      timestamp: new Date().toISOString(),
+      suggestedItems: [item],
+      quickReplies: [`بدي ${item.name}`, "شو المشهور؟"],
+    };
+  }
+
+  // 7. Category Browse
+  const isExplicitCategoryBrowse =
+    q.includes("شو عندكم") ||
+    q.includes("شو في") ||
+    q.includes("ايش في") ||
+    q.includes("ورجيني") ||
+    q.includes("قائمه") ||
+    q.includes("انواع") ||
+    q.includes("بدي اشرب") ||
+    q === "بدي مشروب" ||
+    q === "بدي مشروب بارد" ||
+    q === "بدي مشروب ساخن" ||
+    q === "بدي حلو" ||
+    q === "بدي ارجيله" ||
+    q === "فطور" ||
+    q === "افطار" ||
+    q === "بيتزا" ||
+    q === "باستا" ||
+    q === "سلطه" ||
+    q === "سلطات";
+
+  if (
+    (isExplicitCategoryBrowse && matchedCategories.length > 0) ||
+    (!top && matchedCategories.length > 0)
+  ) {
+    const catItems = availableItems.filter((m) =>
+      matchedCategories.includes(m.category)
+    );
+    const displayItems = catItems.slice(0, 5);
+    const catTitle = matchedCategories.join(" و ");
+    const firstNames = displayItems.slice(0, 3).map((i) => i.name);
+
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: `في قسم ${catTitle} عنا ${catItems.length} صنف جاهز ✦ اخترتلكم أبرزها تحت، وتقدروا تشوفوا الباقي من زر «المنيو» بأي وقت:`,
+      timestamp: new Date().toISOString(),
+      suggestedItems: displayItems,
+      quickReplies: [...firstNames, "بدي مشروب بارد"],
+    };
+  }
+
+  // 8. Clear Single Dish / Drink / Shisha Match -> Add to Cart + Smart Pairing!
+  if (strongMatches.length > 0 && !isExplicitCategoryBrowse) {
+    const uniqueByStation: MenuItem[] = [];
+    const primary = strongMatches[0].item;
+    uniqueByStation.push(primary);
+
+    const secondary = strongMatches.find(
+      (s) =>
+        s.item.id !== primary.id &&
+        s.score >= 70 &&
+        s.item.station !== primary.station
+    );
+    if (secondary) {
+      uniqueByStation.push(secondary.item);
+    }
+
+    const equallyScoredAlts = strongMatches.filter(
+      (s) => Math.abs(s.score - strongMatches[0].score) <= 4
+    );
+    if (equallyScoredAlts.length >= 2 && strongMatches[0].score < 80 && !secondary) {
+      const choices = equallyScoredAlts.slice(0, 4).map((s) => s.item);
+      return {
+        id: `bot-${Date.now()}`,
+        role: "bot",
+        text: `عنا أكثر من خيار مطابق لطلبكم — أي واحد بتحبوا أضيفه؟`,
+        timestamp: new Date().toISOString(),
+        suggestedItems: choices,
+        quickReplies: choices.map((c) => c.name),
+      };
+    }
+
+    const unavailable = uniqueByStation.find((i) => !i.available);
+    if (unavailable) {
+      const alt = availableItems.find(
+        (m) => m.category === unavailable.category || m.station === unavailable.station
+      );
+      return {
+        id: `bot-${Date.now()}`,
+        role: "bot",
+        text: `للأسف «${unavailable.name}» غير متوفر حالياً.${
+          alt ? ` بنصحكم بتجربة «${alt.name}» بـ ${alt.price} ${CURRENCY_LABEL}، تحبوا أضيفه؟` : ""
+        }`,
+        timestamp: new Date().toISOString(),
+        suggestedItems: [unavailable, ...(alt ? [alt] : [])],
+        quickReplies: alt ? [alt.name, "شو المشهور؟"] : ["شو المشهور؟"],
+      };
+    }
+
+    const needsPrice = uniqueByStation.find((i) => i.needsPriceCheck);
+    if (needsPrice) {
+      return {
+        id: `bot-${Date.now()}`,
+        role: "bot",
+        text: `«${needsPrice.name}» متوفر مع البطاطا البوريه وخضار السوتيه (والصوص حسب اختياركم)، بس سعره غير محدد بالمنيو المطبوع — خلينا نأكد السعر مع المطعم أولاً، أو تقدروا تختاروا طبق دجاج مشابه مثل «دجاج البارون» (60 ${CURRENCY_LABEL}) أو «تشيكن روزيه» (50 ${CURRENCY_LABEL}) ✦`,
+        timestamp: new Date().toISOString(),
+        suggestedItems: availableItems.filter((m) => m.id === "menu-101" || m.id === "menu-107"),
+        quickReplies: ["دجاج البارون", "تشيكن روزيه"],
+      };
+    }
+
+    const actions: ChatCartAction[] = uniqueByStation.map((item) => ({
+      type: "add",
+      item,
+      quantity: 1,
+      notes,
+    }));
+
+    const addedDesc = uniqueByStation
+      .map((i) => `«${i.name}» (${i.price} ${CURRENCY_LABEL})${notes ? ` — ${notes}` : ""}`)
+      .join(" و ");
+
+    const optionHint = uniqueByStation.find((i) => i.options)?.options;
+    const hasDrinkInCart = currentCart.some((c) => c.station === "bar");
+    const shouldRecommendDrink =
+      uniqueByStation.length === 1 &&
+      primary.itemType !== "مشروبات" &&
+      !hasDrinkInCart;
+
+    if (shouldRecommendDrink) {
+      const pairing = buildFoodDrinkPairing(menu, primary, orders);
+      return {
+        id: `bot-${Date.now()}`,
+        role: "bot",
+        text: `تم! ضفتلكم ${addedDesc} لطلبكم ✓${
+          optionHint ? `\nملاحظة الصنف: ${optionHint}.` : ""
+        }\n${pairing.pitch}`,
+        timestamp: new Date().toISOString(),
+        cartActions: actions,
+        suggestedItems: pairing.drinks,
+        quickReplies: pairing.quickReplies,
+      };
+    }
+
+    if (primary.itemType === "أكل" && hasDrinkInCart) {
+      const desserts = availableItems
+        .filter((m) => m.id === "menu-162" || m.id === "menu-167")
+        .slice(0, 2);
+      return {
+        id: `bot-${Date.now()}`,
+        role: "bot",
+        text: `تم! ضفتلكم ${addedDesc} لطلبكم ✓${
+          optionHint ? ` (${optionHint})` : ""
+        }\nمشروبكم جاهز بالسلة — تحبوا نضيف حلى، ولا نعتمد الطلب الآن؟`,
+        timestamp: new Date().toISOString(),
+        cartActions: actions,
+        suggestedItems: desserts,
+        quickReplies: ["اعتماد الطلب ✓", "شو عندكم حلويات؟"],
+      };
+    }
+
+    if (primary.itemType === "مشروبات") {
+      const desserts = availableItems
+        .filter((m) => m.id === "menu-162" || m.id === "menu-167")
+        .slice(0, 2);
+      return {
+        id: `bot-${Date.now()}`,
+        role: "bot",
+        text: `من عيوني! ضفتلكم ${addedDesc} ✓${
+          optionHint ? ` (${optionHint})` : ""
+        }\nتحبوا تضيفوا حلى مميز متل سان سيباستيان أو تيراميسو، ولا نعتمد الطلب الآن؟`,
+        timestamp: new Date().toISOString(),
+        cartActions: actions,
+        suggestedItems: desserts,
+        quickReplies: ["اعتماد الطلب ✓", "سان سيباستيان", "تيراميسو"],
+      };
+    }
+
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: `تم! ضفتلكم ${addedDesc} لطلبكم ✓\nتحبوا تزيدوا إشي تاني، ولا نعتمد الطلب الآن؟`,
+      timestamp: new Date().toISOString(),
+      cartActions: actions,
+      quickReplies: ["اعتماد الطلب ✓", "ليمون ونعنع", "شو المشهور؟"],
+    };
+  }
+
+  // 9. Popular / Signature Recommendations
+  if (
+    q.includes("مشهور") ||
+    q.includes("افضل") ||
+    q.includes("احسن") ||
+    q.includes("تنصح") ||
+    q.includes("اقترح") ||
+    q.includes("مميز") ||
+    q.includes("ذوقك")
+  ) {
+    const signatures = availableItems.filter((m) =>
+      ["menu-39", "menu-44", "menu-101", "menu-162", "menu-223"].includes(m.id)
+    );
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: `من أشهر وأطيب أطباق ومشروبات ${RESTAURANT_FULL_NAME}: فاهيتا الدجاج، ساندويش البارون، دجاج البارون بالترفل، سان سيباستيان، وليمون ونعنع ✦`,
+      timestamp: new Date().toISOString(),
+      suggestedItems: signatures,
+      quickReplies: ["بدي فاهيتا جاج", "ساندويش البارون", "ليمون ونعنع"],
+    };
+  }
+
+  // 10. Healthy Options
+  if (q.includes("صحي") || q.includes("خفيف") || q.includes("دايت") || q.includes("كينوا")) {
+    const healthy = availableItems.filter((m) => m.healthy).slice(0, 5);
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: "للخيارات الصحية والخفيفة، عنا سلطات البارون الطازجة (مثل سلطة البارون وسلطة الكينوا بالمكسرات) ومشروبات Healthy Drinks:",
+      timestamp: new Date().toISOString(),
+      suggestedItems: healthy,
+      quickReplies: ["سلطة البارون", "جرين جوس", "آيس كوفي دايت"],
+    };
+  }
+
+  // 10b. Soft-drink / Cola inquiry fallback when not added to custom admin menu
+  if (
+    q.includes("كولا") ||
+    q.includes("كوكاكولا") ||
+    q.includes("بيبسي") ||
+    q.includes("سبرايت") ||
+    q.includes("سفن") ||
+    q.includes("فانتا") ||
+    q.includes("مشروب غازي") ||
+    q.includes("صودا")
+  ) {
+    const barAvailable = availableItems.filter((m) => m.station === "bar");
+    const sodaAlternatives = pickAvailableDrinksByNames(barAvailable, [
+      "موهيتو صودا",
+      "ليمون ونعنع",
+      "كلاسيك موهيتو نعنع",
+    ]);
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: "المشروبات الغازية المعلّبة (مثل الكولا) مش مدرجة بالمنيو الرقمي، بس تقدروا تسألوا الكابتن عنها — وعنا بالبار مشروبات منعشة ومشابهة بفقاعات الصودا بطلبوها الناس بكثرة مع الأكل:",
+      timestamp: new Date().toISOString(),
+      suggestedItems: sodaAlternatives,
+      quickReplies: [
+        ...sodaAlternatives.slice(0, 2).map((d) => `ضيف ${d.name}`),
+        "لا شكراً، بس الأكل",
+      ],
+    };
+  }
+
+  // 11. Ingredient / Keyword Search across all 282 items
+  if (tokens.length > 0) {
+    const ingredientMatches = availableItems
+      .filter((m) => {
+        const hay = normalizeText(`${m.name} ${m.description} ${m.category} ${m.options ?? ""}`);
+        return tokens.every((t) => hay.includes(t));
+      })
+      .slice(0, 5);
+
+    if (ingredientMatches.length > 0) {
+      const searchWord = tokens.join(" ");
+      return {
+        id: `bot-${Date.now()}`,
+        role: "bot",
+        text: `آه موجود! لقيتلكم هاي الأصناف المتعلقة بـ «${searchWord}» في منيو ${RESTAURANT_FULL_NAME}:`,
+        timestamp: new Date().toISOString(),
+        suggestedItems: ingredientMatches,
+        quickReplies: [...ingredientMatches.slice(0, 2).map((m) => m.name), "شو المشهور؟"],
+      };
+    }
+
+    // Not found anywhere
+    const searchWord = tokens.join(" ");
+    return {
+      id: `bot-${Date.now()}`,
+      role: "bot",
+      text: `لأ والله، ما لقيت «${searchWord}» في منيو ${RESTAURANT_FULL_NAME} حالياً 😅\nتقدروا تفتحوا زر «المنيو» فوق أو تسألوني عن الأطباق المتوفرة.`,
+      timestamp: new Date().toISOString(),
+      quickReplies: DEFAULT_QUICK_REPLIES,
+    };
+  }
+
+  // 12. Friendly Fallback
+  return {
+    id: `bot-${Date.now()}`,
+    role: "bot",
+    text: `تفضلوا! عندي كامل منيو ${RESTAURANT_FULL_NAME} (٢٨٢ صنف من الإفطارات، الساندويشات، البيتزا، الإيطالي، المشاوي، الحلويات، المشروبات والأراجيل). اسألوني مثلاً: «موجود فلافل؟»، «بدي فاهيتا جاج»، أو «أكل أقل من ٣٠» ✦`,
+    timestamp: new Date().toISOString(),
+    quickReplies: DEFAULT_QUICK_REPLIES,
+  };
+}

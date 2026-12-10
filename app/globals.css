@@ -1,26 +1,118 @@
 @import "tailwindcss";
+@config "../tailwind.config.ts";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --brand-dark: #141414;
+  --brand-deep: #0d0d0d;
+  --brand-light: #9aaf69;
+  --brand-cream: #faf7f0;
+  --brand-surface: #fffdf9;
+  --brand-border: #dfd7c5;
+  --brand-sage: #4d4a44;
+  --brand-gold: #b9934c;
+  --brand-gold-soft: #f3ead6;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+@layer base {
+  html {
+    background-color: var(--brand-cream);
+    color: var(--brand-dark);
+    font-family: Tahoma, Arial, sans-serif;
+  }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  body {
+    background-color: var(--brand-cream);
+    background-image:
+      radial-gradient(circle at top right, rgba(185, 147, 76, 0.07), transparent 45%),
+      radial-gradient(circle at bottom left, rgba(20, 20, 20, 0.03), transparent 45%);
+    color: var(--brand-dark);
+    font-family: Tahoma, Arial, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.luxury-italic {
+  font-family: Georgia, "Times New Roman", Tahoma, serif;
+  font-style: italic;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.btn-luxury {
+  background-color: #ffffff;
+  color: #141414;
+  border: 1px solid #d8d1bf;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease,
+    transform 100ms ease;
+}
+
+.btn-luxury:hover:not(:disabled) {
+  border-color: #141414;
+}
+
+.btn-luxury:active:not(:disabled),
+.btn-luxury[data-active="true"] {
+  background-color: #141414;
+  color: #ffffff;
+  border-color: #141414;
+}
+
+.btn-luxury:active:not(:disabled) svg,
+.btn-luxury[data-active="true"] svg {
+  color: #ffffff;
+}
+
+@keyframes typing-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.typing-dot-1 {
+  animation: typing-dot 1.2s infinite ease-in-out 0s;
+}
+.typing-dot-2 {
+  animation: typing-dot 1.2s infinite ease-in-out 0.2s;
+}
+.typing-dot-3 {
+  animation: typing-dot 1.2s infinite ease-in-out 0.4s;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 16px !important;
+  }
 }
