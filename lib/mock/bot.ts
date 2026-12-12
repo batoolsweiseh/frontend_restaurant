@@ -700,14 +700,31 @@ export function generateBotReply(
     };
   }
 
-  // 2. Service Requests
-  if (q.includes("فحم") || (q.includes("تبديل") && q.includes("ارجيله"))) {
+  // 2. Service Requests (Charcoal / Shisha Service -> live to /shisha)
+  if (
+    q.includes("فحم") ||
+    q.includes("جمر") ||
+    q.includes("راس") ||
+    q.includes("تبديل معسل") ||
+    q.includes("بربيش") ||
+    (q.includes("تبديل") && q.includes("ارجيله"))
+  ) {
+    const label =
+      q.includes("راس") || q.includes("معسل")
+        ? "تغيير راس الأرجيلة"
+        : q.includes("بربيش")
+          ? "بربيش أرجيلة جديد"
+          : "تبديل فحم للأرجيلة";
     return {
       id: `bot-${Date.now()}`,
       role: "bot",
-      text: `أكيد، ولا يهمّكم! بعتنا تنبيه فوري لقسم الأراجيل لتبديل الفحم على طاولة ${tableCode}.`,
+      text: `أكيد، ولا يهمّكم! بعتنا تنبيه فوري لشاشة الأرجيلة والفحم (${label}) على طاولة ${tableCode}، وخلال لحظات بكون عندكم 🔥💨`,
       timestamp: new Date().toISOString(),
-      serviceTag: `خدمة الطاولة · تبديل فحم الأرجيلة (طاولة ${tableCode})`,
+      serviceTag: `شاشة الأرجيلة والفحم · ${label} (طاولة ${tableCode})`,
+      charcoalRequest: {
+        label,
+        notes: userText.trim(),
+      },
       quickReplies: ["بدي مشروب بارد", "تمام، أكّد الطلب ✓"],
     };
   }

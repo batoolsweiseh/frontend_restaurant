@@ -1,4 +1,4 @@
-import { Feedback, Order } from "@/lib/types";
+import { CharcoalRequest, Feedback, Order } from "@/lib/types";
 
 const now = Date.now();
 
@@ -107,5 +107,16 @@ export const INITIAL_FEEDBACKS: Feedback[] = [
     comment: "الوجبة أخذت وقت طويل شوي وكان ناقص صوص إضافي عالمائدة.",
     resolved: false,
     createdAt: new Date(now - 20 * 60 * 1000).toISOString(),
+  },
+];
+
+export const INITIAL_CHARCOAL_REQUESTS: CharcoalRequest[] = [
+  {
+    id: "coal-seed-1",
+    tableCode: "3",
+    label: "تبديل فحم للأرجيلة",
+    notes: "يرجى تزويد فحم إضافي لطاولة 3",
+    status: "new",
+    createdAt: new Date(now - 2 * 60 * 1000).toISOString(),
   },
 ];

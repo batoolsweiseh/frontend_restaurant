@@ -35,6 +35,7 @@ export function AdminDashboard() {
   const [menu, setMenu] = useState<MenuItem[]>([]);
   const [tables, setTables] = useState<TableInfo[]>([]);
   const [summary, setSummary] = useState<AdminSummary | null>(null);
+  const [menuEditTarget, setMenuEditTarget] = useState<MenuItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -165,7 +166,7 @@ export function AdminDashboard() {
               className="btn-luxury inline-flex min-h-[44px] items-center gap-1.5 rounded-box px-3.5 py-2 text-xs font-bold"
             >
               <Flame className="h-4 w-4" aria-hidden="true" />
-              الأراجيل
+              الأرجيلة والفحم
             </Link>
             <Link
               href="/t/1"
@@ -218,13 +219,27 @@ export function AdminDashboard() {
               <OrdersMonitor orders={orders} onRefresh={loadAll} />
             ) : null}
             {activeTab === "menu" ? (
-              <MenuManager items={menu} onRefresh={loadAll} />
+              <MenuManager
+                key={menuEditTarget ? `menu-${menuEditTarget.id}` : "menu-default"}
+                items={menu}
+                onRefresh={loadAll}
+                initialEditItem={menuEditTarget}
+                onClearInitialEdit={() => setMenuEditTarget(null)}
+              />
             ) : null}
             {activeTab === "tables" ? (
               <TablesQrManager tables={tables} onRefresh={loadAll} />
             ) : null}
             {activeTab === "summary" && summary ? (
-              <AdminSummaryCards summary={summary} onRefresh={loadAll} />
+              <AdminSummaryCards
+                summary={summary}
+                onRefresh={loadAll}
+                onEditMenuItemById={(menuItemId) => {
+                  const found = menu.find((m) => m.id === menuItemId) ?? null;
+                  setMenuEditTarget(found);
+                  setActiveTab("menu");
+                }}
+              />
             ) : null}
           </>
         )}

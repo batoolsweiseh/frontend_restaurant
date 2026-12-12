@@ -5,11 +5,15 @@ import {
   AlertTriangle,
   CheckCircle2,
   ClipboardList,
+  Flame,
   MessageSquareQuote,
+  PauseCircle,
+  Pencil,
+  Search,
   Star,
   TrendingUp,
 } from "lucide-react";
-import { toggleFeedbackResolved } from "@/lib/api";
+import { toggleFeedbackResolved, toggleMenuItemAvailability } from "@/lib/api";
 import { CURRENCY_LABEL } from "@/lib/constants";
 import { AdminSummary, Feedback } from "@/lib/types";
 import { EmptyState } from "@/components/ui/StateViews";
@@ -17,6 +21,7 @@ import { EmptyState } from "@/components/ui/StateViews";
 interface AdminSummaryCardsProps {
   summary: AdminSummary;
   onRefresh?: () => Promise<void> | void;
+  onEditMenuItemById?: (menuItemId: string) => void;
 }
 
 type ReportFilter = "all" | "issues" | "positive";
@@ -32,9 +37,57 @@ function isIssueItem(fb: Feedback): boolean {
 export function AdminSummaryCards({
   summary,
   onRefresh,
+  onEditMenuItemById,
 }: AdminSummaryCardsProps) {
   const [filter, setFilter] = useState<ReportFilter>("all");
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [togglingItemId, setTogglingItemId] = useState<string | null>(null);
+  const [topFilter, setTopFilter] = useState<"all" | "أكل" | "مشروبات" | "أخرى">("all");
+  const [unorderedCategory, setUnorderedCategory] = useState("الكل");
+  const [unorderedSearch, setUnorderedSearch] = useState("");
+
+  const filteredTopItems = useMemo(() => {
+    if (topFilter === "all") return summary.topOrderedItems;
+    if (topFilter === "أكل") {
+      return summary.topOrderedItems.filter((i) => i.itemType === "أكل");
+    }
+    if (topFilter === "مشروبات") {
+      return summary.topOrderedItems.filter((i) => i.itemType === "مشروبات");
+    }
+    return summary.topOrderedItems.filter(
+      (i) => i.itemType === "حلويات" || i.itemType === "أراجيل"
+    );
+  }, [summary.topOrderedItems, topFilter]);
+
+  const unorderedCategories = useMemo(() => {
+    const cats = Array.from(
+      new Set(summary.unorderedItems.map((m) => m.category))
+    );
+    return ["الكل", ...cats];
+  }, [summary.unorderedItems]);
+
+  const filteredUnorderedItems = useMemo(() => {
+    const q = unorderedSearch.trim().toLowerCase();
+    return summary.unorderedItems.filter((item) => {
+      if (unorderedCategory !== "الكل" && item.category !== unorderedCategory) {
+        return false;
+      }
+      if (q && !item.name.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [summary.unorderedItems, unorderedCategory, unorderedSearch]);
+
+  async function handleToggleItemAvailability(menuItemId: string) {
+    setTogglingItemId(menuItemId);
+    try {
+      await toggleMenuItemAvailability(menuItemId);
+      await onRefresh?.();
+    } finally {
+      setTogglingItemId(null);
+    }
+  }
 
   const filteredFeedbacks = useMemo(() => {
     if (filter === "issues") {
@@ -128,6 +181,200 @@ export function AdminSummaryCards({
           </p>
         </div>
       </section>
+
+      {/* Demand Insights: Most Ordered vs Unordered Items */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <section
+          aria-label="الوجبات والأصناف الأكثر طلباً"
+          className="rounded-card border border-[#b9934c]/45 bg-brand-surface p-5 shadow-card"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-bold text-brand-dark">
+                <Flame className="h-4 w-4 text-brand-gold" aria-hidden="true" />
+                الوجبات والأصناف الأكثر طلباً
+              </h2>
+              <p className="mt-0.5 text-xs text-brand-sage">
+                طُلب {summary.orderedDishCount} صنف من أصل {summary.totalMenuCount}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: "all", label: "الكل" },
+                { id: "أكل", label: "وجبات وأكل" },
+                { id: "مشروبات", label: "مشروبات" },
+                { id: "أخرى", label: "حلويات وأراجيل" },
+              ] as const
+            ).map((btn) => (
+              <button
+                key={btn.id}
+                type="button"
+                data-active={topFilter === btn.id}
+                onClick={() => setTopFilter(btn.id)}
+                className="btn-luxury min-h-[38px] rounded-pill px-3 py-1 text-xs font-bold"
+              >
+                {btn.label}
+              </button>
+            ))}
+          </div>
+
+          {filteredTopItems.length === 0 ? (
+            <div className="mt-4">
+              <EmptyState
+                title="لا توجد طلبات مسجلة لهذا التصنيف بعد"
+                description="فور تأكيد الطلبات من الزبائن ستظهر هنا قائمة الأصناف الأكثر مبيعاً."
+              />
+            </div>
+          ) : (
+            <ul className="mt-4 max-h-[360px] space-y-2.5 overflow-y-auto pl-1">
+              {filteredTopItems.slice(0, 15).map((item, idx) => (
+                <li
+                  key={item.menuItemId}
+                  className="flex items-center justify-between gap-3 rounded-box border border-brand-border bg-brand-cream/65 p-3"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-dark text-xs font-bold text-white">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-brand-dark">
+                        {item.name}
+                      </p>
+                      <p className="text-[11px] text-brand-sage">
+                        {item.category} · {item.orderCount} طلبات · {item.revenue}{" "}
+                        {CURRENCY_LABEL}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="rounded-pill border border-[#b9934c]/55 bg-brand-gold-soft px-2.5 py-1 text-xs font-bold text-brand-dark">
+                      {item.totalQuantity}×
+                    </span>
+                    {onEditMenuItemById ? (
+                      <button
+                        type="button"
+                        onClick={() => onEditMenuItemById(item.menuItemId)}
+                        aria-label={`تعديل ${item.name}`}
+                        className="btn-luxury inline-flex min-h-[38px] items-center gap-1 rounded-box px-2.5 py-1 text-[11px] font-bold"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>تعديل</span>
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section
+          aria-label="أصناف لم تُطلب بعد"
+          className="rounded-card border border-brand-border bg-brand-surface p-5 shadow-card"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-bold text-brand-dark">
+                <PauseCircle className="h-4 w-4 text-brand-sage" aria-hidden="true" />
+                الأشياء التي لم تُطلب ({summary.unorderedItems.length})
+              </h2>
+              <p className="mt-0.5 text-xs text-brand-sage">
+                أصناف المنيو التي رصيد طلباتها صفر — يمكنك تعديلها أو إيقاف توفرها مباشرة
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-sage"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={unorderedSearch}
+                onChange={(e) => setUnorderedSearch(e.target.value)}
+                placeholder="ابحث ضمن غير المطلوبة..."
+                className="min-h-[40px] w-full rounded-box border border-brand-border bg-brand-cream/70 pl-3 pr-9 text-xs text-brand-dark focus:border-brand-dark focus:outline-none"
+              />
+            </div>
+
+            <select
+              aria-label="تصفية الأصناف غير المطلوبة حسب التصنيف"
+              value={unorderedCategory}
+              onChange={(e) => setUnorderedCategory(e.target.value)}
+              className="min-h-[40px] w-full rounded-box border border-brand-border bg-brand-cream/70 px-3 text-xs font-bold text-brand-dark focus:border-brand-dark focus:outline-none"
+            >
+              {unorderedCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {filteredUnorderedItems.length === 0 ? (
+            <div className="mt-4">
+              <EmptyState
+                title="لا توجد أصناف غير مطلوبة في هذا البحث"
+                description="جرّب تغيير التصنيف أو كلمة البحث."
+              />
+            </div>
+          ) : (
+            <ul className="mt-4 max-h-[360px] space-y-2 overflow-y-auto pl-1">
+              {filteredUnorderedItems.slice(0, 30).map((item) => (
+                <li
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-box border border-brand-border bg-brand-cream/55 p-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-brand-dark">
+                      {item.name}
+                    </p>
+                    <p className="text-[11px] text-brand-sage">
+                      {item.category} · {item.price} {CURRENCY_LABEL}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={togglingItemId === item.id}
+                      onClick={() => void handleToggleItemAvailability(item.id)}
+                      className={`min-h-[38px] rounded-pill px-2.5 py-1 text-[11px] font-bold transition ${
+                        item.available
+                          ? "bg-brand-light-soft text-brand-dark"
+                          : "bg-red-100 text-red-800"
+                      }`}
+                    >
+                      {item.available ? "متوفر" : "موقوف"}
+                    </button>
+                    {onEditMenuItemById ? (
+                      <button
+                        type="button"
+                        onClick={() => onEditMenuItemById(item.id)}
+                        className="btn-luxury inline-flex min-h-[38px] items-center gap-1 rounded-box px-2.5 py-1 text-[11px] font-bold"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>تعديل</span>
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+              {filteredUnorderedItems.length > 30 ? (
+                <li className="pt-1 text-center text-xs font-medium text-brand-sage">
+                  يظهر أول ٣٠ صنف من أصل {filteredUnorderedItems.length} — استخدم البحث أو التصنيف أعلاه للتصفية
+                </li>
+              ) : null}
+            </ul>
+          )}
+        </section>
+      </div>
 
       {summary.tagBreakdown.length > 0 ? (
         <section

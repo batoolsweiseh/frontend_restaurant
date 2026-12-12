@@ -26,4 +26,9 @@ export {
   updateOrderStatus,
 } from "./orders";
 export { ensureSeedData, subscribeToStoreUpdates } from "./storage";
+export {
+  completeCharcoalRequest,
+  getCharcoalRequests,
+  requestCharcoalService,
+} from "./shisha";
 export { addTable, deleteTable, getTableByCode, getTables } from "./tables";

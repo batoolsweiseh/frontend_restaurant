@@ -13,11 +13,13 @@ import {
   RefreshCw,
 } from "lucide-react";
 import {
+  completeCharcoalRequest,
+  getCharcoalRequests,
   getOrders,
   subscribeToStoreUpdates,
   updateOrderStatus,
 } from "@/lib/api";
-import { Order, OrderStatus, Station } from "@/lib/types";
+import { CharcoalRequest, Order, OrderStatus, Station } from "@/lib/types";
 import { BrandTitle } from "@/components/ui/BrandTitle";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/StateViews";
 
@@ -114,19 +116,24 @@ async function playSoftChime(
 
 export function StationBoard({ station }: StationBoardProps) {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [charcoalRequests, setCharcoalRequests] = useState<CharcoalRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [completingCharcoalId, setCompletingCharcoalId] = useState<string | null>(
+    null
+  );
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [mobileFilter, setMobileFilter] = useState<OrderStatus | "all">("all");
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [newOrderAlert, setNewOrderAlert] = useState<{
-    orderNumber: number;
-    tableCode: string;
+    title: string;
+    tabTitle: string;
   } | null>(null);
   const [audioNeedsUnlock, setAudioNeedsUnlock] = useState(false);
 
   const knownNewOrderIdsRef = useRef<Set<string> | null>(null);
+  const knownNewCharcoalIdsRef = useRef<Set<string> | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const pendingChimeOnUnlockRef = useRef(false);
   const soundEnabledRef = useRef(soundEnabled);
@@ -140,7 +147,7 @@ export function StationBoard({ station }: StationBoardProps) {
       ? "شاشة المطبخ"
       : station === "bar"
         ? "شاشة البار"
-        : "شاشة الأراجيل";
+        : "شاشة الأرجيلة والفحم";
   const StationIcon =
     station === "kitchen" ? ChefHat : station === "bar" ? Coffee : Flame;
   const stationBackdrop =
@@ -159,15 +166,21 @@ export function StationBoard({ station }: StationBoardProps) {
 
   const fetchOrders = useCallback(async () => {
     try {
-      const list = await getOrders(station);
+      const [list, coalList] = await Promise.all([
+        getOrders(station),
+        station === "shisha" ? getCharcoalRequests() : Promise.resolve([]),
+      ]);
       const currentNewIds = new Set(
         list
           .filter((o) => (o.stationStatuses[station] ?? o.status) === "new")
           .map((o) => o.id)
       );
+      const currentNewCoalIds = new Set(
+        coalList.filter((c) => c.status === "new").map((c) => c.id)
+      );
 
+      let newestOrder: Order | null = null;
       if (knownNewOrderIdsRef.current !== null) {
-        let newestOrder: Order | null = null;
         for (const order of list) {
           const st = order.stationStatuses[station] ?? order.status;
           if (st === "new" && !knownNewOrderIdsRef.current.has(order.id)) {
@@ -175,23 +188,49 @@ export function StationBoard({ station }: StationBoardProps) {
             break;
           }
         }
-        if (newestOrder) {
-          setNewOrderAlert({
-            orderNumber: newestOrder.orderNumber,
-            tableCode: newestOrder.tableCode,
-          });
-          if (soundEnabledRef.current) {
-            void playSoftChime(audioCtxRef).then((played) => {
-              if (!played) {
-                pendingChimeOnUnlockRef.current = true;
-                setAudioNeedsUnlock(true);
-              }
-            });
+      }
+
+      let newestCoal: CharcoalRequest | null = null;
+      if (station === "shisha" && knownNewCharcoalIdsRef.current !== null) {
+        for (const coal of coalList) {
+          if (
+            coal.status === "new" &&
+            !knownNewCharcoalIdsRef.current.has(coal.id)
+          ) {
+            newestCoal = coal;
+            break;
           }
         }
       }
+
+      if (newestOrder || newestCoal) {
+        if (newestCoal && !newestOrder) {
+          setNewOrderAlert({
+            title: `🔥 طلب فحم جديد من طاولة ${newestCoal.tableCode} (${newestCoal.label})!`,
+            tabTitle: `🔥 طلب فحم (طاولة ${newestCoal.tableCode})`,
+          });
+        } else if (newestOrder) {
+          setNewOrderAlert({
+            title: `🔔 وصلت طلبية جديدة من طاولة ${newestOrder.tableCode} (طلب #${newestOrder.orderNumber}) إلى ${stationTitle}!`,
+            tabTitle: `🔔 طلبية جديدة (طاولة ${newestOrder.tableCode})`,
+          });
+        }
+        if (soundEnabledRef.current) {
+          void playSoftChime(audioCtxRef).then((played) => {
+            if (!played) {
+              pendingChimeOnUnlockRef.current = true;
+              setAudioNeedsUnlock(true);
+            }
+          });
+        }
+      }
+
       knownNewOrderIdsRef.current = currentNewIds;
+      knownNewCharcoalIdsRef.current = currentNewCoalIds;
       setOrders(list);
+      if (station === "shisha") {
+        setCharcoalRequests(coalList);
+      }
       setError(null);
     } catch (err) {
       setError(
@@ -200,7 +239,7 @@ export function StationBoard({ station }: StationBoardProps) {
     } finally {
       setLoading(false);
     }
-  }, [station]);
+  }, [station, stationTitle]);
 
   const handleRetryFetch = useCallback(() => {
     setLoading(true);
@@ -212,14 +251,23 @@ export function StationBoard({ station }: StationBoardProps) {
     let cancelled = false;
     async function init() {
       try {
-        const list = await getOrders(station);
+        const [list, coalList] = await Promise.all([
+          getOrders(station),
+          station === "shisha" ? getCharcoalRequests() : Promise.resolve([]),
+        ]);
         if (cancelled) return;
         knownNewOrderIdsRef.current = new Set(
           list
             .filter((o) => (o.stationStatuses[station] ?? o.status) === "new")
             .map((o) => o.id)
         );
+        knownNewCharcoalIdsRef.current = new Set(
+          coalList.filter((c) => c.status === "new").map((c) => c.id)
+        );
         setOrders(list);
+        if (station === "shisha") {
+          setCharcoalRequests(coalList);
+        }
         setError(null);
       } catch (err) {
         if (cancelled) return;
@@ -316,11 +364,27 @@ export function StationBoard({ station }: StationBoardProps) {
   useEffect(() => {
     if (typeof document === "undefined") return;
     if (newOrderAlert) {
-      document.title = `🔔 طلبية جديدة (طاولة ${newOrderAlert.tableCode}) — ${stationTitle}`;
+      document.title = `${newOrderAlert.tabTitle} — ${stationTitle}`;
     } else {
       document.title = `${stationTitle} · قصر البارون`;
     }
   }, [newOrderAlert, stationTitle]);
+
+  async function handleCompleteCharcoal(requestId: string) {
+    setNewOrderAlert(null);
+    setCompletingCharcoalId(requestId);
+    try {
+      await completeCharcoalRequest(requestId);
+      await fetchOrders();
+    } finally {
+      setCompletingCharcoalId(null);
+    }
+  }
+
+  const activeCharcoalRequests = useMemo(
+    () => charcoalRequests.filter((c) => c.status === "new"),
+    [charcoalRequests]
+  );
 
   async function handleTransition(orderId: string, nextStatus: OrderStatus) {
     setNewOrderAlert(null);
@@ -383,7 +447,7 @@ export function StationBoard({ station }: StationBoardProps) {
                   ? "المطبخ"
                   : station === "bar"
                     ? "البار"
-                    : "الأراجيل"}{" "}
+                    : "الأرجيلة والفحم"}{" "}
                 حسب رقم الطاولة ({orders.length})
               </p>
             </div>
@@ -490,10 +554,7 @@ export function StationBoard({ station }: StationBoardProps) {
             aria-live="polite"
             className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-card border-2 border-[#b9934c] bg-emerald-50 px-4 py-3 text-sm font-bold text-brand-dark shadow-soft"
           >
-            <span>
-              🔔 وصلت طلبية جديدة من طاولة {newOrderAlert.tableCode} (طلب #
-              {newOrderAlert.orderNumber}) إلى {stationTitle}!
-            </span>
+            <span>{newOrderAlert.title}</span>
             <button
               type="button"
               onClick={() => setNewOrderAlert(null)}
@@ -502,6 +563,74 @@ export function StationBoard({ station }: StationBoardProps) {
               تم الاستلام ✓
             </button>
           </div>
+        ) : null}
+
+        {station === "shisha" ? (
+          <section
+            aria-label="طلبات الفحم والخدمة السريعة"
+            className="mb-5 rounded-[22px] border-2 border-[#b9934c]/70 bg-brand-surface/95 p-4 shadow-soft backdrop-blur-[2px]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border pb-3">
+              <div className="flex items-center gap-2">
+                <Flame className="h-5 w-5 text-amber-600" aria-hidden="true" />
+                <h2 className="text-base font-bold text-brand-dark">
+                  طلبات الفحم وتبديل الراس
+                </h2>
+              </div>
+              <span className="rounded-pill bg-amber-200 px-3 py-1 text-xs font-bold text-amber-950">
+                {activeCharcoalRequests.length} طلب معلّق
+              </span>
+            </div>
+
+            {activeCharcoalRequests.length === 0 ? (
+              <p className="mt-3 text-xs font-medium text-brand-sage">
+                لا توجد طلبات فحم معلّقة حالياً — عند طلب أي طاولة للفحم من المحادثة أو زر طلب فحم سيظهر هنا مع رنّة التنبيه فوراً.
+              </p>
+            ) : (
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {activeCharcoalRequests.map((req) => (
+                  <article
+                    key={req.id}
+                    className="flex flex-col justify-between gap-3 rounded-card border border-amber-300 bg-amber-50/75 p-3.5 shadow-card"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded-box bg-brand-dark px-2.5 py-1 text-sm font-bold text-white">
+                          طاولة {req.tableCode}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-pill bg-brand-surface px-2.5 py-1 text-xs font-bold text-brand-dark">
+                          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                          {formatElapsed(req.createdAt, nowMs)}
+                        </span>
+                      </div>
+                      <p className="mt-2.5 text-sm font-bold text-brand-dark">
+                        🔥 {req.label}
+                      </p>
+                      {req.notes ? (
+                        <p className="mt-1 text-xs font-medium text-brand-sage">
+                          “{req.notes}”
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={completingCharcoalId === req.id}
+                      onClick={() => void handleCompleteCharcoal(req.id)}
+                      className="btn-luxury inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-box px-4 py-2 text-xs font-bold disabled:opacity-60"
+                    >
+                      {completingCharcoalId === req.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      <span>تم التوصيل ✓</span>
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
         ) : null}
 
         {error ? (

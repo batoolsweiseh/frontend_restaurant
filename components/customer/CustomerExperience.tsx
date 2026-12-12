@@ -20,6 +20,7 @@ import {
   getLatestOrderForTable,
   getMenu,
   getOrderById,
+  requestCharcoalService,
   sendChatMessage,
   submitCustomerReport,
   subscribeToStoreUpdates,
@@ -519,6 +520,16 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
         });
       }
 
+      if (reply.charcoalRequest) {
+        void requestCharcoalService({
+          tableCode,
+          label: reply.charcoalRequest.label,
+          notes: reply.charcoalRequest.notes,
+        }).catch(() => {
+          // Non-blocking background sync
+        });
+      }
+
       if (reply.confirmOrderIntent) {
         if (updatedCart.length === 0) {
           setMessages((prev) => [
@@ -642,17 +653,29 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
           </div>
 
           {activeOrder && viewMode === "chat" ? (
-            <button
-              type="button"
-              onClick={() => setViewMode("order")}
-              className="mt-3 flex min-h-[44px] w-full items-center justify-between rounded-[12px] border border-[#b9934c]/45 bg-brand-gold-soft/75 px-3.5 py-2 text-xs font-bold text-brand-dark transition hover:bg-brand-gold-soft"
-            >
-              <span className="flex items-center gap-1.5">
-                <Clock className="h-4 w-4 text-brand-dark" aria-hidden="true" />
-                طلبكم #{activeOrder.orderNumber} · {STATUS_LABEL[activeOrder.status]}
-              </span>
-              <span className="underline">متابعة الحالة ←</span>
-            </button>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setViewMode("order")}
+                className="flex min-h-[44px] flex-1 items-center justify-between rounded-[12px] border border-[#b9934c]/45 bg-brand-gold-soft/75 px-3.5 py-2 text-xs font-bold text-brand-dark transition hover:bg-brand-gold-soft"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Clock className="h-4 w-4 text-brand-dark" aria-hidden="true" />
+                  طلبكم #{activeOrder.orderNumber} · {STATUS_LABEL[activeOrder.status]}
+                </span>
+                <span className="underline">متابعة الحالة ←</span>
+              </button>
+              {activeOrder.items.some((item) => item.station === "shisha") ? (
+                <button
+                  type="button"
+                  disabled={isBotTyping}
+                  onClick={() => void handleSendText("فحم للأرجيلة")}
+                  className="btn-luxury inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[12px] px-3 py-2 text-xs font-bold"
+                >
+                  <span>🔥 طلب فحم</span>
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </header>
 

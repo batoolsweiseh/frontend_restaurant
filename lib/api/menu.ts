@@ -1,12 +1,16 @@
-import { INITIAL_MENU_ITEMS } from "@/lib/mock/menu";
-import { MenuItem, MenuItemInput } from "@/lib/types";
+import { ItemType, MenuItem, MenuItemInput, Station } from "@/lib/types";
 import {
   fetchSharedSnapshot,
   postSharedSync,
-  readStore,
-  STORAGE_KEYS,
-  writeStore,
 } from "./storage";
+
+function resolveItemType(station: Station, category: string, explicit?: ItemType): ItemType {
+  if (explicit) return explicit;
+  if (station === "bar") return "مشروبات";
+  if (station === "shisha") return "أراجيل";
+  if (category.includes("حلوي")) return "حلويات";
+  return "أكل";
+}
 
 export async function getMenu(): Promise<MenuItem[]> {
   const snapshot = await fetchSharedSnapshot();
@@ -17,10 +21,11 @@ export async function createMenuItem(input: MenuItemInput): Promise<MenuItem> {
   const snapshot = await fetchSharedSnapshot();
   const newItem: MenuItem = {
     ...input,
+    itemType: resolveItemType(input.station, input.category, input.itemType),
+    needsPriceCheck: input.price <= 0,
     id: `item-${Date.now()}`,
   };
   const next = [newItem, ...snapshot.menu];
-  writeStore(STORAGE_KEYS.MENU, next);
   await postSharedSync({ action: "setMenu", menu: next });
   return newItem;
 }
@@ -33,24 +38,27 @@ export async function updateMenuItem(
   let updatedItem: MenuItem | null = null;
   const next = snapshot.menu.map((item) => {
     if (item.id !== id) return item;
-    updatedItem = { ...item, ...patch };
+    const nextStation = patch.station ?? item.station;
+    const nextCategory = patch.category ?? item.category;
+    const nextPrice = patch.price ?? item.price;
+    updatedItem = {
+      ...item,
+      ...patch,
+      itemType: resolveItemType(nextStation, nextCategory, patch.itemType ?? item.itemType),
+      needsPriceCheck:
+        patch.needsPriceCheck ?? (nextPrice > 0 ? false : item.needsPriceCheck),
+    };
     return updatedItem;
   });
   if (!updatedItem) {
     throw new Error("الصنف المطلوب غير موجود");
   }
-  writeStore(STORAGE_KEYS.MENU, next);
   await postSharedSync({ action: "setMenu", menu: next });
   return updatedItem;
 }
 
 export async function toggleMenuItemAvailability(id: string): Promise<MenuItem> {
-  const current = (await fetchSharedSnapshot()).menu;
-  const target =
-    current.find((item) => item.id === id) ??
-    readStore<MenuItem[]>(STORAGE_KEYS.MENU, INITIAL_MENU_ITEMS).find(
-      (item) => item.id === id
-    );
+  const target = (await fetchSharedSnapshot()).menu.find((item) => item.id === id);
   if (!target) {
     throw new Error("الصنف المطلوب غير موجود");
   }
@@ -60,6 +68,5 @@ export async function toggleMenuItemAvailability(id: string): Promise<MenuItem> 
 export async function deleteMenuItem(id: string): Promise<void> {
   const snapshot = await fetchSharedSnapshot();
   const next = snapshot.menu.filter((item) => item.id !== id);
-  writeStore(STORAGE_KEYS.MENU, next);
   await postSharedSync({ action: "setMenu", menu: next });
 }

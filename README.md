@@ -1,36 +1,37 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Restaurant app
 
-## Getting Started
+Next.js frontend for the restaurant application. Data requests go through the
+Next.js API routes to the Express backend; the frontend does not connect to
+Neon directly.
 
-First, run the development server:
+## Local setup
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+1. In `backend_resturant`, copy `.env.example` to `.env` and set
+   `DATABASE_URL` to the pooled connection string from your Neon dashboard.
+   Keep the connection string private.
+2. Run `backend_resturant/database/schema.sql` against your Neon database using
+   the Neon SQL Editor.
+3. Start the backend from `backend_resturant`:
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+   ```powershell
+   npm install
+   npm run dev
+   ```
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+4. In this directory, copy `.env.example` to `.env.local`. For local
+   development it sets `BACKEND_API_URL=http://localhost:3001`.
+5. Start the frontend:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+   ```powershell
+   npm install
+   npm run dev
+   ```
 
-## Learn More
+Open `http://localhost:3000`. Check that the backend is running at
+`http://localhost:3001/api/v1/health`. Database-backed requests need a valid
+Neon `DATABASE_URL` and the schema installed; without them, they return
+`503` even though the backend health endpoint responds.
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+For production, set `BACKEND_API_URL` to the deployed backend URL in the
+frontend server environment. Configure `DATABASE_URL` only in the backend
+environment, never in a `NEXT_PUBLIC_*` variable.

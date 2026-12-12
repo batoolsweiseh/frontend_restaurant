@@ -1,13 +1,24 @@
 import { INITIAL_MENU_ITEMS } from "@/lib/mock/menu";
-import { INITIAL_FEEDBACKS, INITIAL_ORDERS } from "@/lib/mock/orders";
+import {
+  INITIAL_CHARCOAL_REQUESTS,
+  INITIAL_FEEDBACKS,
+  INITIAL_ORDERS,
+} from "@/lib/mock/orders";
 import { INITIAL_TABLES } from "@/lib/mock/tables";
-import { Feedback, MenuItem, Order, TableInfo } from "@/lib/types";
+import {
+  CharcoalRequest,
+  Feedback,
+  MenuItem,
+  Order,
+  TableInfo,
+} from "@/lib/types";
 
 const STORAGE_KEYS = {
   MENU: "smart_waiter_menu_v2",
   ORDERS: "smart_waiter_orders_v2",
   FEEDBACKS: "smart_waiter_feedbacks_v2",
   TABLES: "smart_waiter_tables_v2",
+  CHARCOAL: "smart_waiter_charcoal_v2",
   ORDER_SEQ: "smart_waiter_order_seq_v2",
 } as const;
 
@@ -21,6 +32,7 @@ export interface SyncStoreSnapshot {
   orders: Order[];
   feedbacks: Feedback[];
   tables: TableInfo[];
+  charcoalRequests: CharcoalRequest[];
   orderSeq: number;
 }
 
@@ -73,6 +85,10 @@ export function syncSnapshotToLocalStorage(snapshot: SyncStoreSnapshot): void {
       JSON.stringify(snapshot.tables)
     );
     window.localStorage.setItem(
+      STORAGE_KEYS.CHARCOAL,
+      JSON.stringify(snapshot.charcoalRequests ?? [])
+    );
+    window.localStorage.setItem(
       STORAGE_KEYS.ORDER_SEQ,
       String(snapshot.orderSeq)
     );
@@ -88,52 +104,52 @@ export async function fetchSharedSnapshot(): Promise<SyncStoreSnapshot> {
       orders: INITIAL_ORDERS,
       feedbacks: INITIAL_FEEDBACKS,
       tables: INITIAL_TABLES,
+      charcoalRequests: INITIAL_CHARCOAL_REQUESTS,
       orderSeq: 102,
     };
   }
-  try {
-    const res = await fetch("/api/sync", { cache: "no-store" });
-    if (res.ok) {
-      const data = (await res.json()) as SyncStoreSnapshot;
-      syncSnapshotToLocalStorage(data);
-      return data;
-    }
-  } catch {
-    // Fallback cleanly to localStorage
+  const tableCode = window.location.pathname.match(/^\/t\/([^/]+)/)?.[1];
+  const query = tableCode
+    ? `?scope=customer&tableCode=${encodeURIComponent(tableCode)}`
+    : "";
+  const res = await fetch(`/api/sync${query}`, { cache: "no-store" });
+  const data = (await res.json()) as SyncStoreSnapshot & { message?: string };
+  if (!res.ok) {
+    throw new Error(data.message || `تعذر تحميل بيانات المطعم (${res.status})`);
   }
-  return {
-    menu: readStore(STORAGE_KEYS.MENU, INITIAL_MENU_ITEMS),
-    orders: readStore(STORAGE_KEYS.ORDERS, INITIAL_ORDERS),
-    feedbacks: readStore(STORAGE_KEYS.FEEDBACKS, INITIAL_FEEDBACKS),
-    tables: readStore(STORAGE_KEYS.TABLES, INITIAL_TABLES),
-    orderSeq: Number(
-      window.localStorage.getItem(STORAGE_KEYS.ORDER_SEQ) ?? "102"
-    ),
-  };
+  if (
+    !Array.isArray(data.menu) ||
+    !Array.isArray(data.orders) ||
+    !Array.isArray(data.feedbacks) ||
+    !Array.isArray(data.tables)
+  ) {
+    throw new Error("استجابة باك اند المطعم غير مكتملة");
+  }
+  syncSnapshotToLocalStorage(data);
+  return data;
 }
 
 export async function postSharedSync<TRes = unknown>(
   payload: Record<string, unknown>
-): Promise<TRes | null> {
-  if (!isBrowser()) return null;
-  try {
-    const res = await fetch("/api/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as TRes & { store?: SyncStoreSnapshot };
-      if (data.store) {
-        syncSnapshotToLocalStorage(data.store);
-      }
-      broadcastStoreChange("sync");
-      return data;
-    }
-  } catch {
-    // Fallback to localStorage only
+): Promise<TRes> {
+  if (!isBrowser()) {
+    throw new Error("Restaurant API actions can only run in the browser");
   }
-  return null;
+  const res = await fetch("/api/sync", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json()) as TRes & {
+    store?: SyncStoreSnapshot;
+    message?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.message || `تعذر تنفيذ الطلب (${res.status})`);
+  }
+  if (data.store) syncSnapshotToLocalStorage(data.store);
+  broadcastStoreChange("sync");
+  return data;
 }
 
 export function nextOrderNumber(): number {
@@ -207,6 +223,7 @@ export function ensureSeedData(): void {
   readStore(STORAGE_KEYS.ORDERS, INITIAL_ORDERS);
   readStore(STORAGE_KEYS.FEEDBACKS, INITIAL_FEEDBACKS);
   readStore(STORAGE_KEYS.TABLES, INITIAL_TABLES);
+  readStore(STORAGE_KEYS.CHARCOAL, INITIAL_CHARCOAL_REQUESTS);
 }
 
 export function delay(ms = 140): Promise<void> {

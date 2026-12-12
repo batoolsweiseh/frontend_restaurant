@@ -1,5 +1,10 @@
 import { StationBoard } from "@/components/station/StationBoard";
+import { StaffGate } from "@/components/auth/StaffGate";
 
 export default function ShishaPage() {
-  return <StationBoard station="shisha" />;
+  return (
+    <StaffGate allowedRoles={["shisha"]}>
+      <StationBoard station="shisha" />
+    </StaffGate>
+  );
 }

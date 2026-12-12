@@ -2,6 +2,8 @@ export type Station = "kitchen" | "bar" | "shisha";
 
 export type OrderStatus = "new" | "preparing" | "ready";
 
+export type StaffRole = "admin" | "kitchen" | "bar" | "shisha";
+
 export type ItemType = "أكل" | "حلويات" | "مشروبات" | "أراجيل";
 
 export interface MenuItem {
@@ -28,7 +30,9 @@ export interface MenuItemInput {
   nameEn?: string;
   description: string;
   price: number;
+  needsPriceCheck?: boolean;
   category: string;
+  itemType?: ItemType;
   station: Station;
   image: string;
   available: boolean;
@@ -88,6 +92,19 @@ export interface ChatMessage {
     tags: string[];
     summary: string;
   };
+  charcoalRequest?: {
+    label: string;
+    notes?: string;
+  };
+}
+
+export interface CharcoalRequest {
+  id: string;
+  tableCode: string;
+  label: string;
+  notes?: string;
+  status: "new" | "done";
+  createdAt: string;
 }
 
 export type FeedbackKind = "review" | "report";
@@ -105,7 +122,7 @@ export interface Feedback {
 }
 
 export interface SubmitFeedbackInput {
-  orderId: string;
+  orderId?: string;
   tableCode: string;
   rating: number;
   kind?: FeedbackKind;
@@ -120,6 +137,19 @@ export interface TableInfo {
   active: boolean;
 }
 
+export interface MenuDemandStat {
+  menuItemId: string;
+  name: string;
+  category: string;
+  station: Station;
+  itemType: ItemType;
+  price: number;
+  available: boolean;
+  totalQuantity: number;
+  orderCount: number;
+  revenue: number;
+}
+
 export interface AdminSummary {
   totalOrders: number;
   activeOrders: number;
@@ -132,4 +162,8 @@ export interface AdminSummary {
   tagBreakdown: { tag: string; count: number }[];
   recentFeedbacks: Feedback[];
   allFeedbacks: Feedback[];
+  topOrderedItems: MenuDemandStat[];
+  unorderedItems: MenuItem[];
+  orderedDishCount: number;
+  totalMenuCount: number;
 }

@@ -1,5 +1,10 @@
 import { StationBoard } from "@/components/station/StationBoard";
+import { StaffGate } from "@/components/auth/StaffGate";
 
 export default function KitchenPage() {
-  return <StationBoard station="kitchen" />;
+  return (
+    <StaffGate allowedRoles={["kitchen"]}>
+      <StationBoard station="kitchen" />
+    </StaffGate>
+  );
 }

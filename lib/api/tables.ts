@@ -2,8 +2,6 @@ import { TableInfo } from "@/lib/types";
 import {
   fetchSharedSnapshot,
   postSharedSync,
-  STORAGE_KEYS,
-  writeStore,
 } from "./storage";
 
 export async function getTables(): Promise<TableInfo[]> {
@@ -32,7 +30,6 @@ export async function addTable(code: string, seats = 4): Promise<TableInfo> {
     active: true,
   };
   const next = [...snapshot.tables, newTable];
-  writeStore(STORAGE_KEYS.TABLES, next);
   await postSharedSync({ action: "setTables", tables: next });
   return newTable;
 }
@@ -40,6 +37,5 @@ export async function addTable(code: string, seats = 4): Promise<TableInfo> {
 export async function deleteTable(code: string): Promise<void> {
   const snapshot = await fetchSharedSnapshot();
   const next = snapshot.tables.filter((t) => t.code !== code);
-  writeStore(STORAGE_KEYS.TABLES, next);
   await postSharedSync({ action: "setTables", tables: next });
 }

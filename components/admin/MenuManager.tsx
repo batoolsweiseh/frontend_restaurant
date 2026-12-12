@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import React, { useMemo, useRef, useState } from "react";
+import { Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import {
   createMenuItem,
   deleteMenuItem,
@@ -9,13 +9,15 @@ import {
   updateMenuItem,
 } from "@/lib/api";
 import { CURRENCY_LABEL } from "@/lib/constants";
-import { MenuItem, MenuItemInput, Station } from "@/lib/types";
+import { ItemType, MenuItem, MenuItemInput, Station } from "@/lib/types";
 import { ItemVisual } from "@/components/ui/ItemVisual";
 import { EmptyState } from "@/components/ui/StateViews";
 
 interface MenuManagerProps {
   items: MenuItem[];
   onRefresh: () => Promise<void>;
+  initialEditItem?: MenuItem | null;
+  onClearInitialEdit?: () => void;
 }
 
 const IMAGE_PRESETS = ["🌮", "🥖", "🌯", "🥗", "🥬", "🍟", "🍮", "🍋", "🍊", "☕", "🫖", "🍽️"];
@@ -24,40 +26,93 @@ const EMPTY_FORM: MenuItemInput = {
   name: "",
   description: "",
   price: 20,
-  category: "الأطباق الرئيسية",
+  category: "الوجبات الرئيسية",
+  itemType: "أكل",
   station: "kitchen",
   image: "🍽️",
   available: true,
 };
 
-export function MenuManager({ items, onRefresh }: MenuManagerProps) {
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<MenuItemInput>(EMPTY_FORM);
-  const [showForm, setShowForm] = useState(false);
+function buildFormFromItem(item: MenuItem): MenuItemInput {
+  return {
+    name: item.name,
+    description: item.description,
+    price: item.price,
+    category: item.category,
+    itemType: item.itemType ?? "أكل",
+    station: item.station,
+    image: item.image,
+    available: item.available,
+  };
+}
+
+export function MenuManager({
+  items,
+  onRefresh,
+  initialEditItem = null,
+  onClearInitialEdit,
+}: MenuManagerProps) {
+  const [editingId, setEditingId] = useState<string | null>(
+    initialEditItem?.id ?? null
+  );
+  const [form, setForm] = useState<MenuItemInput>(
+    initialEditItem ? buildFormFromItem(initialEditItem) : EMPTY_FORM
+  );
+  const [showForm, setShowForm] = useState(Boolean(initialEditItem));
+  const [searchQuery, setSearchQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("الكل");
+  const [stationFilter, setStationFilter] = useState<"all" | Station>("all");
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
+
+  const categories = useMemo(() => {
+    const unique = Array.from(new Set(items.map((m) => m.category)));
+    return ["الكل", ...unique];
+  }, [items]);
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter((item) => {
+      if (categoryFilter !== "الكل" && item.category !== categoryFilter) {
+        return false;
+      }
+      if (stationFilter !== "all" && item.station !== stationFilter) {
+        return false;
+      }
+      if (
+        q &&
+        !item.name.toLowerCase().includes(q) &&
+        !(item.nameEn?.toLowerCase().includes(q) ?? false) &&
+        !item.category.toLowerCase().includes(q) &&
+        !item.description.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [items, searchQuery, categoryFilter, stationFilter]);
 
   function openAddForm() {
+    onClearInitialEdit?.();
     setEditingId(null);
     setForm(EMPTY_FORM);
     setError(null);
     setShowForm(true);
+    window.setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }, 30);
   }
 
   function openEditForm(item: MenuItem) {
     setEditingId(item.id);
-    setForm({
-      name: item.name,
-      description: item.description,
-      price: item.price,
-      category: item.category,
-      station: item.station,
-      image: item.image,
-      available: item.available,
-    });
+    setForm(buildFormFromItem(item));
     setError(null);
     setShowForm(true);
+    window.setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 30);
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -91,6 +146,7 @@ export function MenuManager({ items, onRefresh }: MenuManagerProps) {
         await createMenuItem(payload);
       }
       await onRefresh();
+      onClearInitialEdit?.();
       setShowForm(false);
       setEditingId(null);
       setForm(EMPTY_FORM);
@@ -141,9 +197,54 @@ export function MenuManager({ items, onRefresh }: MenuManagerProps) {
         </button>
       </div>
 
+      {/* Search & Filters */}
+      <div className="grid grid-cols-1 gap-2.5 rounded-card border border-brand-border bg-brand-surface p-3.5 shadow-card sm:grid-cols-3">
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-sage"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="ابحث باسم الصنف أو التصنيف..."
+            className="min-h-[44px] w-full rounded-box border border-brand-border bg-brand-cream/70 pl-3 pr-9 text-sm text-brand-dark focus:border-brand-dark focus:outline-none"
+          />
+        </div>
+
+        <select
+          aria-label="تصفية حسب التصنيف"
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+          className="min-h-[44px] w-full rounded-box border border-brand-border bg-brand-cream/70 px-3 text-sm font-bold text-brand-dark focus:border-brand-dark focus:outline-none"
+        >
+          {categories.map((cat) => (
+            <option key={cat} value={cat}>
+              {cat}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="تصفية حسب المحطة"
+          value={stationFilter}
+          onChange={(e) =>
+            setStationFilter(e.target.value as "all" | Station)
+          }
+          className="min-h-[44px] w-full rounded-box border border-brand-border bg-brand-cream/70 px-3 text-sm font-bold text-brand-dark focus:border-brand-dark focus:outline-none"
+        >
+          <option value="all">كل المحطات ({items.length})</option>
+          <option value="kitchen">المطبخ</option>
+          <option value="bar">البار</option>
+          <option value="shisha">الأرجيلة والفحم</option>
+        </select>
+      </div>
+
       {/* Add / Edit Form */}
       {showForm ? (
         <form
+          ref={formRef}
           onSubmit={handleSave}
           className="rounded-card border border-brand-light bg-brand-surface p-5 shadow-card"
         >
@@ -153,7 +254,10 @@ export function MenuManager({ items, onRefresh }: MenuManagerProps) {
             </h3>
             <button
               type="button"
-              onClick={() => setShowForm(false)}
+              onClick={() => {
+                onClearInitialEdit?.();
+                setShowForm(false);
+              }}
               aria-label="إغلاق النموذج"
               className="btn-luxury inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-box"
             >
@@ -233,7 +337,29 @@ export function MenuManager({ items, onRefresh }: MenuManagerProps) {
               >
                 <option value="kitchen">المطبخ (kitchen)</option>
                 <option value="bar">البار (bar)</option>
-                <option value="shisha">الأراجيل (shisha)</option>
+                <option value="shisha">الأرجيلة والفحم (shisha)</option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="item-type"
+                className="block text-xs font-bold text-brand-dark"
+              >
+                النوع (لتدريب البوت والتحليلات) *
+              </label>
+              <select
+                id="item-type"
+                value={form.itemType ?? "أكل"}
+                onChange={(e) =>
+                  setForm({ ...form, itemType: e.target.value as ItemType })
+                }
+                className="mt-1.5 min-h-[44px] w-full rounded-box border border-brand-border bg-brand-cream/70 px-3 text-sm text-brand-dark focus:border-brand-dark focus:outline-none"
+              >
+                <option value="أكل">أكل ووجبات</option>
+                <option value="مشروبات">مشروبات</option>
+                <option value="حلويات">حلويات</option>
+                <option value="أراجيل">أراجيل</option>
               </select>
             </div>
 
@@ -323,7 +449,10 @@ export function MenuManager({ items, onRefresh }: MenuManagerProps) {
             </button>
             <button
               type="button"
-              onClick={() => setShowForm(false)}
+              onClick={() => {
+                onClearInitialEdit?.();
+                setShowForm(false);
+              }}
               className="btn-luxury inline-flex min-h-[46px] items-center justify-center rounded-box px-5 py-2.5 text-sm font-bold"
             >
               إلغاء
@@ -333,10 +462,10 @@ export function MenuManager({ items, onRefresh }: MenuManagerProps) {
       ) : null}
 
       {/* Menu List */}
-      {items.length === 0 ? (
+      {filteredItems.length === 0 ? (
         <EmptyState
-          title="المنيو فارغ حالياً"
-          description="أضف أول صنف لتبدأ بعرض قائمة الطعام للزبائن."
+          title="لا توجد أصناف مطابقة"
+          description="جرّب تغيير البحث أو التصنيف، أو أضف صنفاً جديداً للمنيو."
           action={
             <button
               type="button"
@@ -349,9 +478,12 @@ export function MenuManager({ items, onRefresh }: MenuManagerProps) {
         />
       ) : (
         <>
+          <p className="text-xs font-bold text-brand-sage">
+            عرض {filteredItems.length} من أصل {items.length} صنف
+          </p>
           {/* Mobile Cards */}
           <div className="space-y-3 md:hidden">
-            {items.map((item) => (
+            {filteredItems.map((item) => (
               <div
                 key={item.id}
                 className="rounded-card border border-brand-border bg-brand-surface p-4 shadow-card"
@@ -369,7 +501,7 @@ export function MenuManager({ items, onRefresh }: MenuManagerProps) {
                           ? "المطبخ"
                           : item.station === "bar"
                             ? "البار"
-                            : "الأراجيل"}
+                            : "الأرجيلة والفحم"}
                       </p>
                       <p className="mt-1 text-sm font-bold text-brand-dark">
                         {item.price} {CURRENCY_LABEL}
@@ -430,7 +562,7 @@ export function MenuManager({ items, onRefresh }: MenuManagerProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-brand-border/70">
-                {items.map((item) => (
+                {filteredItems.map((item) => (
                   <tr key={item.id} className="hover:bg-brand-cream/40">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
@@ -452,7 +584,7 @@ export function MenuManager({ items, onRefresh }: MenuManagerProps) {
                           ? "المطبخ"
                           : item.station === "bar"
                             ? "البار"
-                            : "الأراجيل"}
+                            : "الأرجيلة والفحم"}
                       </span>
                     </td>
                     <td className="px-4 py-3 font-bold text-brand-dark">
