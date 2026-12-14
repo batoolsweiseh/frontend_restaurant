@@ -7,9 +7,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Mic,
+  MicOff,
   Send,
   ShoppingBag,
   Sparkles,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import {
@@ -53,6 +57,53 @@ interface CustomerExperienceProps {
   tableCode: string;
 }
 
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+  confidence: number;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  0: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: {
+    length: number;
+    [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+interface SpeechRecognitionErrorEventLike {
+  error: string;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  start(): void;
+  stop(): void;
+  abort(): void;
+  onstart: (() => void) | null;
+  onend: (() => void) | null;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+}
+
+interface SpeechRecognitionConstructorLike {
+  new (): SpeechRecognitionLike;
+}
+
+declare global {
+  interface Window {
+    SpeechRecognition?: SpeechRecognitionConstructorLike;
+    webkitSpeechRecognition?: SpeechRecognitionConstructorLike;
+  }
+}
+
 const DEFAULT_SUGGESTIONS = [
   "شو عندكم فطور؟",
   "بدي فاهيتا جاج",
@@ -75,6 +126,8 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   const [inputValue, setInputValue] = useState("");
   const [isBotTyping, setIsBotTyping] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [isListening, setIsListening] = useState(false);
+  const [voiceOutputEnabled, setVoiceOutputEnabled] = useState(true);
   const [lastFailedMessage, setLastFailedMessage] = useState<string | null>(
     null
   );
@@ -100,6 +153,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   const readyNotifiedOrderIdsRef = useRef<Set<string>>(new Set());
   const hasSuggestedDrinkInCartRef = useRef(false);
   const pendingMenuPairingItemRef = useRef<MenuItem | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   const loadInitialData = useCallback(async () => {
     try {
@@ -445,17 +499,19 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       setOrderNotes("");
       setIsCartOpen(false);
       setViewMode("chat");
+      const orderConfirmationText = `تم اعتماد طلبكم رقم #${created.orderNumber} لطاولة ${tableCode} بنجاح ✓\nبدأ فريقنا بتحضيره الآن — وبس يوصلكم الأكل، منستنّى تقييمكم للأكل والخدمة في ${RESTAURANT_FULL_NAME} ⭐`;
       setMessages((prev) => [
         ...prev,
         {
           id: `bot-order-${created.id}`,
           role: "bot",
-          text: `تم اعتماد طلبكم رقم #${created.orderNumber} لطاولة ${tableCode} بنجاح ✓\nبدأ فريقنا بتحضيره الآن — وبس يوصلكم الأكل، منستنّى تقييمكم للأكل والخدمة في ${RESTAURANT_FULL_NAME} ⭐`,
+          text: orderConfirmationText,
           timestamp: new Date().toISOString(),
           orderId: created.id,
           quickReplies: ["بدي صوص إضافي", "فحم للأرجيلة", "شو المشهور؟"],
         },
       ]);
+      speakText(orderConfirmationText);
     } catch (err) {
       setOrderError(
         err instanceof Error ? err.message : "تعذّر تأكيد الطلب، حاول مجدداً"
@@ -464,6 +520,125 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       setIsSubmittingOrder(false);
     }
   }
+
+  function speakText(text: string) {
+    if (!voiceOutputEnabled || typeof window === "undefined") return;
+    if (!("speechSynthesis" in window)) {
+      setChatError("قراءة الرد الصوتية غير مدعومة في هذا المتصفح");
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "ar-SA";
+    const arabicVoice = window.speechSynthesis
+      .getVoices()
+      .find((voice) => /^ar(?:-|$)/i.test(voice.lang));
+    if (arabicVoice) {
+      utterance.voice = arabicVoice;
+    }
+    utterance.rate = 0.95;
+    utterance.pitch = 1;
+    window.speechSynthesis.speak(utterance);
+  }
+
+  async function startVoiceInput() {
+    if (isListening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+
+    if (typeof window === "undefined" || !window.isSecureContext) {
+      setChatError("التسجيل الصوتي يحتاج موقعًا يعمل عبر HTTPS.");
+      return;
+    }
+
+    const Recognition =
+      window.SpeechRecognition ?? window.webkitSpeechRecognition;
+    if (!Recognition) {
+      setChatError("التحدث بالصوت غير مدعوم في هذا المتصفح. استخدم Chrome أو Edge.");
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setChatError("هذا الجهاز لا يسمح بالوصول إلى المايكروفون.");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((track) => track.stop());
+    } catch (error) {
+      const mediaError = error as DOMException;
+      setIsListening(false);
+      if (mediaError.name === "NotAllowedError") {
+        setChatError("يرجى السماح للموقع باستخدام المايكروفون، ثم اضغط المايك مجددًا.");
+      } else if (mediaError.name === "NotFoundError") {
+        setChatError("لا يوجد مايكروفون متصل بهذا الجهاز.");
+      } else {
+        setChatError("تعذّر تشغيل المايكروفون، تحقق من إعدادات الجهاز.");
+      }
+      return;
+    }
+
+    const recognition = new Recognition();
+    recognition.lang = "ar";
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    recognition.onstart = () => setIsListening(true);
+    recognition.onend = () => setIsListening(false);
+    recognition.onerror = (event) => {
+      setIsListening(false);
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        setChatError("يرجى السماح للموقع باستخدام المايكروفون للتحدث.");
+      } else if (event.error === "network") {
+        setChatError("خدمة التعرف الصوتي الشبكية غير متاحة مؤقتًا. جرّب Chrome أو Edge أو اكتب رسالتك.");
+      } else if (event.error === "audio-capture") {
+        setChatError("تعذّر الالتقاط من المايكروفون. تحقق أنه غير مستخدم في تطبيق آخر.");
+      } else if (event.error === "no-speech") {
+        setChatError(null);
+      } else if (event.error !== "no-speech") {
+        setChatError("تعذّر التعرف على الصوت. تأكد من وضوح الكلام ثم حاول مرة أخرى.");
+      }
+    };
+    recognition.onresult = (event) => {
+      let interimTranscript = "";
+      let finalTranscript = "";
+
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        const transcript = result[0]?.transcript?.trim() ?? "";
+        if (result.isFinal) {
+          finalTranscript += transcript;
+        } else {
+          interimTranscript += transcript;
+        }
+      }
+
+      if (interimTranscript) {
+        setInputValue(interimTranscript);
+      }
+      if (finalTranscript) {
+        const spokenText = finalTranscript.trim();
+        setInputValue("");
+        void handleSendText(spokenText);
+        recognition.stop();
+      }
+    };
+
+    recognitionRef.current = recognition;
+    recognition.start();
+  }
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.abort();
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   async function handleSendText(textToSend: string, appendUserBubble = true) {
     const trimmed = textToSend.trim();
@@ -532,21 +707,25 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
 
       if (reply.confirmOrderIntent) {
         if (updatedCart.length === 0) {
+          const emptyCartText =
+            "سلتكم لا تزال فارغة — تفضلوا باختيار طبقكم المفضل أولاً (مثلاً: فاهيتا أو ليمون ونعنع) ✦";
           setMessages((prev) => [
             ...prev,
             {
               id: `bot-empty-${Date.now()}`,
               role: "bot",
-              text: "سلتكم لا تزال فارغة — تفضلوا باختيار طبقكم المفضل أولاً (مثلاً: فاهيتا أو ليمون ونعنع) ✦",
+              text: emptyCartText,
               timestamp: new Date().toISOString(),
               quickReplies: DEFAULT_SUGGESTIONS,
             },
           ]);
+          speakText(emptyCartText);
         } else {
           await submitOrderNow(updatedCart, orderNotes);
         }
       } else {
         setMessages((prev) => [...prev, reply]);
+        speakText(reply.text);
       }
     } catch (err) {
       setChatError(
@@ -937,6 +1116,24 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                 <label htmlFor="chat-input" className="sr-only">
                   اكتب طلبك أو سؤالك للنادل الذكي
                 </label>
+                <button
+                  type="button"
+                  onClick={startVoiceInput}
+                  disabled={isBotTyping}
+                  aria-label={isListening ? "إيقاف التسجيل الصوتي" : "التحدث للنادل الذكي"}
+                  aria-pressed={isListening}
+                  className={`inline-flex min-h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[14px] border transition disabled:opacity-50 ${
+                    isListening
+                      ? "border-red-600 bg-red-50 text-red-700"
+                      : "border-brand-border bg-brand-cream text-brand-dark"
+                  }`}
+                >
+                  {isListening ? (
+                    <MicOff className="h-5 w-5 animate-pulse" aria-hidden="true" />
+                  ) : (
+                    <Mic className="h-5 w-5" aria-hidden="true" />
+                  )}
+                </button>
                 <input
                   id="chat-input"
                   type="text"
@@ -947,6 +1144,31 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                   placeholder="تفضّل بإخباري بما ترغب بطلبه..."
                   className="min-h-[46px] min-w-0 flex-1 rounded-[14px] border border-brand-border bg-brand-cream px-3.5 text-base text-brand-dark placeholder:text-brand-sage focus:border-brand-dark focus:outline-none sm:text-sm"
                 />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVoiceOutputEnabled((enabled) => {
+                      const next = !enabled;
+                      if (!next && typeof window !== "undefined" && "speechSynthesis" in window) {
+                        window.speechSynthesis.cancel();
+                      }
+                      return next;
+                    });
+                  }}
+                  aria-label={voiceOutputEnabled ? "إيقاف صوت ردود النادل" : "تشغيل صوت ردود النادل"}
+                  aria-pressed={voiceOutputEnabled}
+                  className={`inline-flex min-h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[14px] border transition ${
+                    voiceOutputEnabled
+                      ? "border-brand-gold bg-brand-gold-soft text-brand-dark"
+                      : "border-brand-border bg-brand-cream text-brand-sage"
+                  }`}
+                >
+                  {voiceOutputEnabled ? (
+                    <Volume2 className="h-5 w-5" aria-hidden="true" />
+                  ) : (
+                    <VolumeX className="h-5 w-5" aria-hidden="true" />
+                  )}
+                </button>
                 <button
                   type="submit"
                   disabled={!inputValue.trim() || isBotTyping}
