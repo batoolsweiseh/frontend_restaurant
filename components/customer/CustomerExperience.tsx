@@ -582,10 +582,11 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
     }
 
     const recognition = new Recognition();
-    recognition.lang = "ar";
+    const isIOS = /iPad|iPhone|iPod/i.test(navigator.userAgent);
+    recognition.lang = isIOS ? "ar-SA" : "ar-JO";
     recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.maxAlternatives = 1;
+    recognition.interimResults = !isIOS;
+    recognition.maxAlternatives = 3;
     recognition.onstart = () => setIsListening(true);
     recognition.onend = () => setIsListening(false);
     recognition.onerror = (event) => {
@@ -598,7 +599,9 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
         setChatError("تعذّر الالتقاط من المايكروفون. تحقق أنه غير مستخدم في تطبيق آخر.");
       } else if (event.error === "no-speech") {
         setChatError(null);
-      } else if (event.error !== "no-speech") {
+      } else if (event.error === "nomatch") {
+        setChatError("لم أفهم الكلام بوضوح. تحدث أقرب للميكروفون وهدوءًا، ثم حاول مرة أخرى.");
+      } else {
         setChatError("تعذّر التعرف على الصوت. تأكد من وضوح الكلام ثم حاول مرة أخرى.");
       }
     };
