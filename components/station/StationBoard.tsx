@@ -428,14 +428,14 @@ export function StationBoard({ station }: StationBoardProps) {
         className="pointer-events-none fixed inset-0 bg-gradient-to-b from-[#16110c]/55 via-[#14100b]/50 to-[#100c08]/68"
       />
 
-      <header dir="rtl" className="sticky top-0 z-20 border-b border-[#b9934c]/55 bg-brand-surface/95 px-4 py-3.5 text-brand-dark shadow-card backdrop-blur-[3px]">
+      <header className="sticky top-0 z-20 border-b border-[#b9934c]/55 bg-brand-surface/95 px-4 py-3.5 text-brand-dark shadow-card backdrop-blur-[3px]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
-          <div className="order-1 flex items-center gap-3">
+          <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-box border border-[#b9934c]/50 bg-brand-gold-soft text-brand-dark">
               <StationIcon className="h-6 w-6" aria-hidden="true" />
             </div>
             <div>
-              <div className="order-2 flex w-full flex-wrap items-center justify-start gap-2 sm:w-auto">
+              <div className="flex flex-wrap items-center gap-2">
                 <BrandTitle />
                 <span className="rounded-pill border border-[#b9934c]/55 bg-brand-gold-soft px-3 py-0.5 text-xs font-bold text-brand-dark">
                   {stationTitle}

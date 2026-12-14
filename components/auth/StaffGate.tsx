@@ -103,7 +103,7 @@ export function StaffGate({ allowedRoles, children }: StaffGateProps) {
         <button
           type="button"
           onClick={() => void handleLogout()}
-          className="fixed left-3 top-3 z-50 rounded-lg border border-brand-gold bg-brand-surface px-3 py-2 text-sm font-bold text-brand-dark shadow-card"
+          className="fixed bottom-3 left-3 z-50 min-h-[44px] rounded-lg border border-brand-gold bg-brand-surface px-3 py-2 text-sm font-bold text-brand-dark shadow-card"
         >
           تسجيل خروج ({roleLabels[session.role]})
         </button>
