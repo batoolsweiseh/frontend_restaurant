@@ -216,10 +216,10 @@ export function CartBottomSheet({
               {isSubmitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  جاري اعتماد طلبكم...
+                  جاري إرسال طلبكم للكابتن...
                 </>
               ) : (
-                "اعتماد الطلب وإرساله ✓"
+                "إرسال الطلب للكابتن للموافقة ✓"
               )}
             </button>
           </div>

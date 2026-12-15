@@ -591,7 +591,7 @@ export function generateBotReply(
     return {
       id: `bot-${Date.now()}`,
       role: "bot",
-      text: "تمام، وصّلت طلبكم وهسّا ببلّشوا بتجهيزه إلكم! صحتين وهناء مقدماً ✦",
+      text: "تمام، طلبكم جاهز للإرسال إلى الكابتن للموافقة. لن يصل للمطبخ أو البار أو الأرجيلة إلا بعد موافقته ✦",
       timestamp: new Date().toISOString(),
       confirmOrderIntent: true,
     };

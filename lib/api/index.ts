@@ -23,6 +23,8 @@ export {
   getLatestOrderForTable,
   getOrderById,
   getOrders,
+  getCaptainOrders,
+  approveOrder,
   updateOrderStatus,
 } from "./orders";
 export { ensureSeedData, subscribeToStoreUpdates } from "./storage";

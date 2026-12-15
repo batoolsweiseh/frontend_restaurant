@@ -2,7 +2,8 @@ export type Station = "kitchen" | "bar" | "shisha";
 
 export type OrderStatus = "new" | "preparing" | "ready";
 
-export type StaffRole = "admin" | "kitchen" | "bar" | "shisha";
+export type StaffRole = "admin" | "captain" | "kitchen" | "bar" | "shisha";
+export type ApprovalStatus = "pending" | "approved";
 
 export type ItemType = "أكل" | "حلويات" | "مشروبات" | "أراجيل";
 
@@ -59,6 +60,7 @@ export interface Order {
   totalPrice: number;
   status: OrderStatus;
   stationStatuses: Partial<Record<Station, OrderStatus>>;
+  approvalStatus: ApprovalStatus;
   createdAt: string;
   updatedAt: string;
 }

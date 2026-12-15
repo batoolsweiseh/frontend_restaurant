@@ -15,6 +15,7 @@ interface StaffGateProps {
 
 const roleLabels: Record<StaffRole, string> = {
   admin: "الإدارة",
+  captain: "الكابتن",
   kitchen: "المطبخ",
   bar: "البار",
   shisha: "الأراجيل والفحم",

@@ -15,9 +15,10 @@ export async function getOrders(station?: Station): Promise<Order[]> {
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
   if (!station) {
-    return sorted;
+    return sorted.filter((order) => order.approvalStatus !== "pending");
   }
   return sorted.filter((order) =>
+    order.approvalStatus !== "pending" &&
     order.items.some((item) => item.station === station)
   );
 }
@@ -33,6 +34,14 @@ export async function getLatestOrderForTable(
   const orders = await getOrders();
   return orders.find((o) => o.tableCode === tableCode) ?? null;
 }
+
+export async function getCaptainOrders(): Promise<Order[]> {
+  const res = await fetch("/api/sync?scope=staff", { cache: "no-store" });
+  const data = await res.json() as { orders?: Order[]; message?: string };
+  if (!res.ok) throw new Error(data.message || "تعذر تحميل طلبات الكابتن");
+  return data.orders ?? [];
+}
+
 
 export async function confirmOrder(input: ConfirmOrderInput): Promise<Order> {
   if (!input.items.length) {
@@ -56,6 +65,14 @@ export async function updateOrderStatus(
     orderId,
     status,
     station,
+  });
+  return synced.order;
+}
+
+export async function approveOrder(orderId: string): Promise<Order> {
+  const synced = await postSharedSync<{ order: Order }>({
+    action: "approveOrder",
+    orderId,
   });
   return synced.order;
 }

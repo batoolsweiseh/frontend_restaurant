@@ -499,7 +499,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       setOrderNotes("");
       setIsCartOpen(false);
       setViewMode("chat");
-      const orderConfirmationText = `تم اعتماد طلبكم رقم #${created.orderNumber} لطاولة ${tableCode} بنجاح ✓\nبدأ فريقنا بتحضيره الآن — وبس يوصلكم الأكل، منستنّى تقييمكم للأكل والخدمة في ${RESTAURANT_FULL_NAME} ⭐`;
+      const orderConfirmationText = `تم إرسال طلبكم رقم #${created.orderNumber} لطاولة ${tableCode} إلى الكابتن للموافقة ✓\nلن يصل الطلب للمطبخ أو البار أو الأرجيلة إلا بعد موافقة الكابتن`;
       setMessages((prev) => [
         ...prev,
         {
@@ -1087,7 +1087,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                     onClick={() => void submitOrderNow(cart, orderNotes)}
                     className="btn-luxury min-h-[44px] shrink-0 rounded-[10px] px-4 py-2 text-xs font-bold disabled:opacity-60"
                   >
-                    اعتماد الطلب ✓
+                    إرسال الطلب للكابتن ✓
                   </button>
                 </div>
               ) : null}

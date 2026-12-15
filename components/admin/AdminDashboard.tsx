@@ -148,6 +148,12 @@ export function AdminDashboard() {
 
           <nav aria-label="روابط الشاشات" className="flex flex-wrap gap-2">
             <Link
+              href="/captain"
+              className="btn-luxury inline-flex min-h-[44px] items-center gap-1.5 rounded-box px-3.5 py-2 text-xs font-bold"
+            >
+              صفحة الكابتن
+            </Link>
+            <Link
               href="/kitchen"
               className="btn-luxury inline-flex min-h-[44px] items-center gap-1.5 rounded-box px-3.5 py-2 text-xs font-bold"
             >
