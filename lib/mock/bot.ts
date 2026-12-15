@@ -156,6 +156,55 @@ function stripAl(word: string): string {
   return word.startsWith("ال") && word.length > 3 ? word.slice(2) : word;
 }
 
+function compactForFuzzyMatch(word: string): string {
+  return normalizeText(word)
+    .replace(/[\s_-]+/g, "")
+    .replace(/ه/g, "ة")
+    .replace(/ي/g, "ى")
+    .replace(/و/g, "ؤ")
+    .replace(/ف/g, "ڤ");
+}
+
+function fuzzyEditDistance(a: string, b: string): number {
+  const first = compactForFuzzyMatch(a);
+  const second = compactForFuzzyMatch(b);
+  if (first === second) return 0;
+  if (!first.length) return second.length;
+  if (!second.length) return first.length;
+
+  const rows = Array.from({ length: second.length + 1 }, () =>
+    Array<number>(first.length + 1).fill(0)
+  );
+  for (let i = 0; i <= first.length; i += 1) rows[0][i] = i;
+  for (let j = 0; j <= second.length; j += 1) rows[j][0] = j;
+
+  for (let j = 1; j <= second.length; j += 1) {
+    for (let i = 1; i <= first.length; i += 1) {
+      const substitution = rows[j - 1][i - 1] + (first[i - 1] === second[j - 1] ? 0 : 1);
+      rows[j][i] = Math.min(
+        rows[j - 1][i] + 1,
+        rows[j][i - 1] + 1,
+        substitution
+      );
+      if (
+        i > 1 &&
+        j > 1 &&
+        first[i - 1] === second[j - 2] &&
+        first[i - 2] === second[j - 1]
+      ) {
+        rows[j][i] = Math.min(rows[j][i], rows[j - 2][i - 2] + 1);
+      }
+    }
+  }
+  return rows[second.length][first.length];
+}
+
+function isFuzzyWordMatch(queryWord: string, itemWord: string): boolean {
+  if (queryWord.length < 4 || itemWord.length < 4) return false;
+  const maxDistance = queryWord.length >= 8 || itemWord.length >= 8 ? 2 : 1;
+  return fuzzyEditDistance(queryWord, itemWord) <= maxDistance;
+}
+
 function tokenizeQuery(q: string): string[] {
   return q
     .split(" ")
@@ -245,6 +294,21 @@ function scoreItemMatch(item: MenuItem, q: string, tokens: string[]): number {
     return 82;
   }
 
+  const qWords = qNoAl.split(" ").filter((word) => word.length >= 4);
+  const nameWords = nameNoAl.split(" ").filter((word) => word.length >= 4);
+  if (qWords.length > 0 && nameWords.length > 0) {
+    const fullyFuzzy =
+      qWords.length === nameWords.length &&
+      qWords.every((queryWord, index) =>
+        isFuzzyWordMatch(queryWord, nameWords[index])
+      );
+    if (fullyFuzzy) return 88;
+
+    const fullNameDistance = fuzzyEditDistance(qNoAl, nameNoAl);
+    const fullNameLimit = nameNoAl.length >= 12 ? 2 : 1;
+    if (fullNameDistance <= fullNameLimit) return 86;
+  }
+
   if (tokens.length === 0) return 0;
 
   const itemWords = nameNoAl.split(" ").filter((w) => w.length >= 2);
@@ -254,6 +318,7 @@ function scoreItemMatch(item: MenuItem, q: string, tokens: string[]): number {
   for (const tok of tokens) {
     if (
       itemWords.some((iw) => iw === tok || (tok.length >= 4 && iw.includes(tok))) ||
+      itemWords.some((iw) => isFuzzyWordMatch(tok, iw)) ||
       enWords.some((ew) => ew === tok)
     ) {
       matchedWords += 1;
