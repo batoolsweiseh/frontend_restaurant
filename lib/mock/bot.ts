@@ -36,6 +36,15 @@ function normalizeText(text: string): string {
 
 const COLLOQUIAL_REPLACEMENTS: [RegExp, string][] = [
   [/\bجاج\b/g, "دجاج"],
+  [/\bجج\b/g, "دجاج"],
+  [/\bمنءوشه\b/g, "منقوشه"],
+  [/\bمنؤوشه\b/g, "منقوشه"],
+  [/\bمنئوشه\b/g, "منقوشه"],
+  [/\bمنوشه\b/g, "منقوشه"],
+  [/\bالايه\b/g, "قلايه"],
+  [/\bئلايه\b/g, "قلايه"],
+  [/\bاهوه\b/g, "قهوه"],
+  [/\bءهوه\b/g, "قهوه"],
   [/\bبطاطس\b/g, "بطاطا"],
   [/\bطماطم\b/g, "بندوره"],
   [/\bدوالي\b/g, "يلنجي"],
@@ -45,18 +54,31 @@ const COLLOQUIAL_REPLACEMENTS: [RegExp, string][] = [
   [/\bنارجيله\b/g, "ارجيله"],
   [/\bاركيله\b/g, "ارجيله"],
   [/\bترويقه\b/g, "فطور"],
+  [/\bترويئه\b/g, "فطور"],
   [/\bروبيان\b/g, "جمبري"],
   [/\bقريدس\b/g, "جمبري"],
   [/\bمكرونه\b/g, "باستا"],
   [/\bمعكرونه\b/g, "باستا"],
   [/\bبتنجان\b/g, "باذنجان"],
+  [/\bبدنجان\b/g, "باذنجان"],
   [/\bكبيبه\b/g, "كبه"],
   [/\bتوم\b/g, "ثوم"],
+  [/\bتومه\b/g, "ثوم"],
+  [/\bتوميه\b/g, "ثوم"],
   [/\bكنافه\b/g, "مدلوقه"],
   [/\bشاورمه\b/g, "شاورما"],
-  [/\bزاكي\b/g, "مشهور"],
-  [/\bطيب\b/g, "مشهور"],
-  [/\bاطيب\b/g, "افضل"],
+  [/\bسندويشه\b/g, "ساندويش"],
+  [/\bساندويشه\b/g, "ساندويش"],
+  [/\bسندويش\b/g, "ساندويش"],
+  [/\bساندوتش\b/g, "ساندويش"],
+  [/\bبلاش\b/g, "بدون"],
+  [/\bمن غير\b/g, "بدون"],
+  [/\bعجنب\b/g, "على جنب"],
+  [/\bع جنب\b/g, "على جنب"],
+  [/\bفحمه\b/g, "فحم"],
+  [/\bجمره\b/g, "فحم"],
+  [/\bجمر\b/g, "فحم"],
+  [/\bاديش\b/g, "قديش"],
   [/\bجوعان\b/g, "مشهور"],
   [/\bبرد\b/g, "بارد"],
   [/\bمسقع\b/g, "بارد"],
@@ -67,11 +89,23 @@ function applyColloquialMap(normalized: string): string {
   for (const [pattern, replacement] of COLLOQUIAL_REPLACEMENTS) {
     out = out.replace(pattern, replacement);
   }
+  if (
+    !out.includes("مش زاكي") &&
+    !out.includes("مو زاكي") &&
+    !out.includes("مش طيب")
+  ) {
+    out = out
+      .replace(/\bزاكي\b/g, "مشهور")
+      .replace(/\bطيب\b/g, "مشهور")
+      .replace(/\bاطيب\b/g, "افضل");
+  }
   return out.replace(/\s+/g, " ").trim();
 }
 
 const STOP_WORDS = new Set([
   "بدي",
+  "بيدي",
+  "بدنا",
   "ابغى",
   "عاوز",
   "عايز",
@@ -80,21 +114,45 @@ const STOP_WORDS = new Set([
   "هات",
   "هاتلي",
   "اعطيني",
+  "عطيني",
   "جيب",
   "جيبلي",
+  "جبلي",
   "نزل",
   "نزلي",
   "حط",
   "حطلي",
   "سجل",
   "سجلي",
+  "سويلي",
+  "اعملي",
+  "زبطلي",
+  "جهزلي",
+  "وصيلي",
+  "ابعتلي",
+  "بعتلي",
   "ممكن",
   "لو",
   "سمحت",
   "بالله",
+  "عليك",
   "يا",
+  "زلمه",
   "معلم",
   "خوي",
+  "اخوي",
+  "كابتن",
+  "حبيبي",
+  "يعني",
+  "والله",
+  "هيك",
+  "بصراحه",
+  "شوي",
+  "كمان",
+  "برضه",
+  "برضو",
+  "تقدر",
+  "بتقدر",
   "ضيف",
   "اضف",
   "اضيف",
@@ -108,16 +166,22 @@ const STOP_WORDS = new Set([
   "ع",
   "عن",
   "عندكم",
+  "عندكو",
   "عنا",
   "موجود",
   "موجوده",
   "متوفر",
   "متوفره",
   "بتعملوا",
+  "بتعملو",
+  "بتساووا",
+  "بتساو",
   "بتبيعوا",
+  "بتقدموا",
   "بلاقي",
   "ضل",
   "ضال",
+  "ضايل",
   "لسا",
   "لسه",
   "شو",
@@ -147,7 +211,12 @@ const STOP_WORDS = new Set([
   "جنب",
   "قديش",
   "سعر",
+  "سعره",
   "بكم",
+  "حق",
+  "حقه",
+  "حقها",
+  "كم",
   "مكونات",
   "وصف",
 ]);
@@ -156,18 +225,22 @@ function stripAl(word: string): string {
   return word.startsWith("ال") && word.length > 3 ? word.slice(2) : word;
 }
 
-function compactForFuzzyMatch(word: string): string {
+function foldForFuzzy(word: string): string {
   return normalizeText(word)
     .replace(/[\s_-]+/g, "")
-    .replace(/ه/g, "ة")
-    .replace(/ي/g, "ى")
-    .replace(/و/g, "ؤ")
-    .replace(/ف/g, "ڤ");
+    .replace(/ث/g, "ت")
+    .replace(/ذ/g, "د")
+    .replace(/ظ/g, "ض")
+    .replace(/(.)\1+/g, "$1");
 }
 
-function fuzzyEditDistance(a: string, b: string): number {
-  const first = compactForFuzzyMatch(a);
-  const second = compactForFuzzyMatch(b);
+function compactForFuzzyMatch(word: string): string {
+  return foldForFuzzy(word)
+    .replace(/[اويىؤئ]/g, "")
+    .replace(/(.)\1+/g, "$1");
+}
+
+function damerauLevenshtein(first: string, second: string): number {
   if (first === second) return 0;
   if (!first.length) return second.length;
   if (!second.length) return first.length;
@@ -200,9 +273,35 @@ function fuzzyEditDistance(a: string, b: string): number {
 }
 
 function isFuzzyWordMatch(queryWord: string, itemWord: string): boolean {
-  if (queryWord.length < 4 || itemWord.length < 4) return false;
-  const maxDistance = queryWord.length >= 8 || itemWord.length >= 8 ? 2 : 1;
-  return fuzzyEditDistance(queryWord, itemWord) <= maxDistance;
+  const qFolded = foldForFuzzy(queryWord);
+  const iFolded = foldForFuzzy(itemWord);
+  if (!qFolded || !iFolded) return false;
+  if (qFolded === iFolded) return true;
+
+  const maxLen = Math.max(qFolded.length, iFolded.length);
+  const minLen = Math.min(qFolded.length, iFolded.length);
+  if (minLen < 3) return false;
+
+  const rawDist = damerauLevenshtein(qFolded, iFolded);
+
+  if (minLen === 3) {
+    return qFolded[0] === iFolded[0] && rawDist <= 1;
+  }
+
+  const qSkel = compactForFuzzyMatch(queryWord);
+  const iSkel = compactForFuzzyMatch(itemWord);
+  if (qSkel.length >= 3 && iSkel.length >= 3) {
+    const skelDist = damerauLevenshtein(qSkel, iSkel);
+    if (skelDist === 0 && Math.abs(qFolded.length - iFolded.length) <= 3) {
+      return true;
+    }
+    if (skelDist <= 1 && rawDist <= (maxLen >= 6 ? 3 : 2)) {
+      return true;
+    }
+  }
+
+  const rawLimit = maxLen >= 7 ? 2 : 1;
+  return rawDist <= rawLimit;
 }
 
 function tokenizeQuery(q: string): string[] {
@@ -294,8 +393,8 @@ function scoreItemMatch(item: MenuItem, q: string, tokens: string[]): number {
     return 82;
   }
 
-  const qWords = qNoAl.split(" ").filter((word) => word.length >= 4);
-  const nameWords = nameNoAl.split(" ").filter((word) => word.length >= 4);
+  const qWords = tokens.filter((word) => word.length >= 3);
+  const nameWords = nameNoAl.split(" ").filter((word) => word.length >= 3);
   if (qWords.length > 0 && nameWords.length > 0) {
     const fullyFuzzy =
       qWords.length === nameWords.length &&
@@ -304,38 +403,52 @@ function scoreItemMatch(item: MenuItem, q: string, tokens: string[]): number {
       );
     if (fullyFuzzy) return 88;
 
-    const fullNameDistance = fuzzyEditDistance(qNoAl, nameNoAl);
-    const fullNameLimit = nameNoAl.length >= 12 ? 2 : 1;
-    if (fullNameDistance <= fullNameLimit) return 86;
+    const qJoined = foldForFuzzy(tokens.join(""));
+    const nameJoined = foldForFuzzy(nameNoAl.replace(/\s+/g, ""));
+    if (qJoined.length >= 5 && nameJoined.length >= 5) {
+      if (qJoined === nameJoined) return 92;
+      if (
+        compactForFuzzyMatch(qJoined) === compactForFuzzyMatch(nameJoined) &&
+        compactForFuzzyMatch(qJoined).length >= 4
+      ) {
+        return 88;
+      }
+      if (damerauLevenshtein(qJoined, nameJoined) <= (nameJoined.length >= 9 ? 2 : 1)) {
+        return 86;
+      }
+    }
   }
 
   if (tokens.length === 0) return 0;
 
   const itemWords = nameNoAl.split(" ").filter((w) => w.length >= 2);
   const enWords = enNorm.split(" ").filter((w) => w.length >= 2);
-  let matchedWords = 0;
+  let exactWords = 0;
+  let fuzzyWords = 0;
 
   for (const tok of tokens) {
     if (
       itemWords.some((iw) => iw === tok || (tok.length >= 4 && iw.includes(tok))) ||
-      itemWords.some((iw) => isFuzzyWordMatch(tok, iw)) ||
       enWords.some((ew) => ew === tok)
     ) {
-      matchedWords += 1;
+      exactWords += 1;
+    } else if (itemWords.some((iw) => isFuzzyWordMatch(tok, iw))) {
+      fuzzyWords += 1;
     }
   }
 
+  const matchedWords = exactWords + fuzzyWords;
   if (matchedWords === 0) return 0;
 
   if (matchedWords === tokens.length) {
-    return 65 - Math.max(0, itemWords.length - matchedWords) * 5;
+    return 68 + exactWords * 2 - Math.max(0, itemWords.length - matchedWords) * 5;
   }
 
   if (matchedWords >= 2) {
-    return 35 + matchedWords * 6;
+    return 35 + matchedWords * 6 + exactWords * 2;
   }
 
-  return 18;
+  return exactWords > 0 ? 20 : 18;
 }
 
 const CATEGORY_ALIASES: { category: string; keywords: string[] }[] = [
@@ -371,10 +484,20 @@ const CATEGORY_ALIASES: { category: string; keywords: string[] }[] = [
   { category: "أرجيلة البارون الخاصة", keywords: ["ارجيله البارون"] },
 ];
 
-function findMatchingCategories(q: string): string[] {
+function findMatchingCategories(q: string, tokens: string[] = []): string[] {
   const matched: string[] = [];
   for (const entry of CATEGORY_ALIASES) {
-    if (entry.keywords.some((kw) => q.includes(normalizeText(kw)))) {
+    const directHit = entry.keywords.some((kw) => q.includes(normalizeText(kw)));
+    const fuzzyHit =
+      !directHit &&
+      tokens.some((tok) =>
+        tok.length >= 4 &&
+        entry.keywords.some((kw) => {
+          const kwNorm = normalizeText(kw);
+          return !kwNorm.includes(" ") && kwNorm.length >= 4 && isFuzzyWordMatch(tok, kwNorm);
+        })
+      );
+    if (directHit || fuzzyHit) {
       matched.push(entry.category);
     }
   }
@@ -599,28 +722,86 @@ export function buildPairingFollowUpMessage(
   };
 }
 
+function scoreVoiceHypothesis(transcript: string, menu: MenuItem[]): number {
+  const rawNorm = normalizeText(transcript);
+  if (!rawNorm) return -1;
+  const q = applyColloquialMap(rawNorm);
+  const tokens = tokenizeQuery(q);
+
+  let bestScore = 0;
+  for (const item of menu) {
+    const s = scoreItemMatch(item, q, tokens);
+    if (s > bestScore) bestScore = s;
+  }
+
+  if (findMatchingCategories(q, tokens).length > 0) {
+    bestScore = Math.max(bestScore, 58);
+  }
+  if (
+    q.includes("فحم") ||
+    q.includes("حساب") ||
+    q.includes("فاتوره") ||
+    q.includes("مشهور") ||
+    q.includes("موجود") ||
+    q.includes("اكد الطلب")
+  ) {
+    bestScore = Math.max(bestScore, 65);
+  }
+  return bestScore;
+}
+
+export function pickBestVoiceTranscript(
+  alternatives: string[],
+  menu: MenuItem[]
+): string {
+  const cleaned = alternatives.map((a) => a.trim()).filter(Boolean);
+  if (cleaned.length <= 1) return cleaned[0] ?? "";
+
+  let bestText = cleaned[0];
+  let bestScore = scoreVoiceHypothesis(cleaned[0], menu);
+
+  for (let i = 1; i < cleaned.length; i += 1) {
+    const score = scoreVoiceHypothesis(cleaned[i], menu);
+    if (score > bestScore + 4) {
+      bestScore = score;
+      bestText = cleaned[i];
+    }
+  }
+  return bestText;
+}
+
 export function generateBotReply(
   userText: string,
   menu: MenuItem[],
   tableCode: string,
   history: ChatMessage[] = [],
   currentCart: OrderItem[] = [],
-  orders: Order[] = []
+  orders: Order[] = [],
+  voiceAlternatives: string[] = []
 ): ChatMessage {
-  const rawNorm = normalizeText(userText);
+  const chosenText =
+    voiceAlternatives.length > 1
+      ? pickBestVoiceTranscript([userText, ...voiceAlternatives], menu)
+      : userText;
+  const rawNorm = normalizeText(chosenText);
   const q = applyColloquialMap(rawNorm);
   const availableItems = menu.filter((item) => item.available);
-  const notes = extractOrderNotes(userText);
+  const notes = extractOrderNotes(chosenText);
 
   // 0. Greetings & Colloquial Thanks
   if (
     q === "مرحبا" ||
     q === "اهلا" ||
+    q === "اهلين" ||
     q === "السلام عليكم" ||
+    q === "سلام عليكم" ||
     q === "صباح الخير" ||
     q === "مساء الخير" ||
+    q.includes("يسعد مساك") ||
+    q.includes("يسعد صباحك") ||
     q.includes("يعطيك العافيه") ||
     q === "هلا" ||
+    q === "يا هلا" ||
     q === "هاي"
   ) {
     return {
@@ -948,11 +1129,17 @@ export function generateBotReply(
 
   const hasOrderVerb =
     q.startsWith("بدي") ||
+    q.startsWith("بيدي") ||
+    q.startsWith("بدنا") ||
     q.startsWith("هات") ||
     q.startsWith("جيب") ||
+    q.startsWith("جبلي") ||
     q.startsWith("اعطيني") ||
+    q.startsWith("عطيني") ||
     q.startsWith("حطلي") ||
     q.startsWith("سجلي") ||
+    q.startsWith("سويلي") ||
+    q.startsWith("اعملي") ||
     q.includes("اضف") ||
     q.includes("ضيف");
 
@@ -961,14 +1148,18 @@ export function generateBotReply(
     (q.includes("موجود") ||
       q.includes("متوفر") ||
       q.includes("بتعملوا") ||
+      q.includes("بتعملو") ||
+      q.includes("بتساووا") ||
       q.includes("بتبيعوا") ||
       q.includes("بلاقي") ||
       q.includes("ضال") ||
+      q.includes("ضايل") ||
       q.startsWith("في ") ||
       q.startsWith("عندكم ") ||
+      q.startsWith("عندكو ") ||
       q.startsWith("عنا "));
 
-  const matchedCategories = findMatchingCategories(q);
+  const matchedCategories = findMatchingCategories(q, tokens);
 
   if (isAvailabilityCheck && tokens.length > 0 && matchedCategories.length === 0) {
     // Case A: Exact or strong dish match found by name
@@ -1014,7 +1205,10 @@ export function generateBotReply(
     // Case B: Not a standalone dish, check if it exists inside descriptions/ingredients (e.g. "موجود فلافل؟" -> inside إفطار فلسطيني)
     const ingredientHits = availableItems.filter((m) => {
       const hay = normalizeText(`${m.name} ${m.description} ${m.options ?? ""}`);
-      return tokens.every((t) => hay.includes(t));
+      const hayWords = hay.split(" ").map(stripAl).filter((w) => w.length >= 2);
+      return tokens.every(
+        (t) => hay.includes(t) || hayWords.some((hw) => isFuzzyWordMatch(t, hw))
+      );
     });
 
     if (ingredientHits.length > 0) {
@@ -1334,12 +1528,15 @@ export function generateBotReply(
     };
   }
 
-  // 11. Ingredient / Keyword Search across all 282 items
+  // 11. Ingredient / Keyword Search across all 282 items (also tolerates scrambled spelling)
   if (tokens.length > 0) {
     const ingredientMatches = availableItems
       .filter((m) => {
         const hay = normalizeText(`${m.name} ${m.description} ${m.category} ${m.options ?? ""}`);
-        return tokens.every((t) => hay.includes(t));
+        const hayWords = hay.split(" ").map(stripAl).filter((w) => w.length >= 2);
+        return tokens.every(
+          (t) => hay.includes(t) || hayWords.some((hw) => isFuzzyWordMatch(t, hw))
+        );
       })
       .slice(0, 5);
 

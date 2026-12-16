@@ -24,6 +24,7 @@ import {
   getLatestOrderForTable,
   getMenu,
   getOrderById,
+  pickBestVoiceTranscript,
   requestCharcoalService,
   sendChatMessage,
   submitCustomerReport,
@@ -64,7 +65,8 @@ interface SpeechRecognitionAlternativeLike {
 
 interface SpeechRecognitionResultLike {
   isFinal: boolean;
-  0: SpeechRecognitionAlternativeLike;
+  length: number;
+  [index: number]: SpeechRecognitionAlternativeLike;
 }
 
 interface SpeechRecognitionEventLike {
@@ -117,6 +119,29 @@ const STATUS_LABEL: Record<Order["status"], string> = {
   ready: "جاهز للتقديم",
 };
 
+const DISCOVERY_SHORTCUTS: {
+  emoji: string;
+  label: string;
+  prompt?: string;
+  action?: "menu";
+}[] = [
+  { emoji: "⭐", label: "الأكثر طلباً", prompt: "شو المشهور؟" },
+  { emoji: "🍳", label: "إفطار قصر البارون", prompt: "شو عندكم فطور؟" },
+  { emoji: "🍹", label: "مشروبات باردة", prompt: "بدي مشروب بارد" },
+  { emoji: "📖", label: "المنيو الكامل", action: "menu" },
+];
+
+function formatMessageTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString("ar-EG", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
+
 export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -127,6 +152,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   const [isBotTyping, setIsBotTyping] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
+  const [voiceTip, setVoiceTip] = useState<string | null>(null);
   const [voiceOutputEnabled, setVoiceOutputEnabled] = useState(true);
   const [lastFailedMessage, setLastFailedMessage] = useState<string | null>(
     null
@@ -154,6 +180,9 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   const hasSuggestedDrinkInCartRef = useRef(false);
   const pendingMenuPairingItemRef = useRef<MenuItem | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
+  const latestInterimVoiceRef = useRef("");
+  const voiceSentRef = useRef(false);
 
   const loadInitialData = useCallback(async () => {
     try {
@@ -521,117 +550,186 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
     }
   }
 
-  function speakText(text: string) {
-    if (!voiceOutputEnabled || typeof window === "undefined") return;
-    if (!("speechSynthesis" in window)) {
-      setChatError("قراءة الرد الصوتية غير مدعومة في هذا المتصفح");
-      return;
+  function primeMobileSpeech() {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.getVoices();
+      } catch {
+        // Ignore TTS warm-up error
+      }
     }
-
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "ar-SA";
-    const arabicVoice = window.speechSynthesis
-      .getVoices()
-      .find((voice) => /^ar(?:-|$)/i.test(voice.lang));
-    if (arabicVoice) {
-      utterance.voice = arabicVoice;
-    }
-    utterance.rate = 0.95;
-    utterance.pitch = 1;
-    window.speechSynthesis.speak(utterance);
   }
 
-  async function startVoiceInput() {
+  function speakText(text: string) {
+    if (!voiceOutputEnabled || typeof window === "undefined") return;
+    if (!("speechSynthesis" in window)) return;
+
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = "ar-SA";
+      const arabicVoice = window.speechSynthesis
+        .getVoices()
+        .find((voice) => /^ar(?:-|$)/i.test(voice.lang));
+      if (arabicVoice) {
+        utterance.voice = arabicVoice;
+      }
+      utterance.rate = 0.96;
+      utterance.pitch = 1;
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      // Non-blocking TTS fallback on restricted mobile WebViews
+    }
+  }
+
+  function focusKeyboardMicWithTip(tipMessage: string) {
+    setVoiceTip(tipMessage);
+    window.setTimeout(() => {
+      chatInputRef.current?.focus();
+    }, 30);
+  }
+
+  function startVoiceInput() {
+    setVoiceTip(null);
+    setChatError(null);
+    primeMobileSpeech();
+
     if (isListening) {
       recognitionRef.current?.stop();
       return;
     }
 
     if (typeof window === "undefined" || !window.isSecureContext) {
-      setChatError("التسجيل الصوتي يحتاج موقعًا يعمل عبر HTTPS.");
+      focusKeyboardMicWithTip(
+        "المايك المباشر يعمل على رابط HTTPS — تقدر الآن تضغط رمز المايك 🎙️ الموجود في كيبورد جوالك بالأسفل للتحدث بالعربي!"
+      );
       return;
     }
 
     const Recognition =
       window.SpeechRecognition ?? window.webkitSpeechRecognition;
     if (!Recognition) {
-      setChatError("التحدث بالصوت غير مدعوم في هذا المتصفح. استخدم Chrome أو Edge.");
+      focusKeyboardMicWithTip(
+        "للتسجيل الصوتي المباشر استخدم Safari على الآيفون أو Chrome على الأندرويد — أو اضغط المايك 🎙️ في كيبورد الجوال الآن!"
+      );
       return;
     }
 
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setChatError("هذا الجهاز لا يسمح بالوصول إلى المايكروفون.");
-      return;
-    }
+    const ua = navigator.userAgent;
+    const isIOS =
+      /iPad|iPhone|iPod/i.test(ua) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach((track) => track.stop());
-    } catch (error) {
-      const mediaError = error as DOMException;
-      setIsListening(false);
-      if (mediaError.name === "NotAllowedError") {
-        setChatError("يرجى السماح للموقع باستخدام المايكروفون، ثم اضغط المايك مجددًا.");
-      } else if (mediaError.name === "NotFoundError") {
-        setChatError("لا يوجد مايكروفون متصل بهذا الجهاز.");
-      } else {
-        setChatError("تعذّر تشغيل المايكروفون، تحقق من إعدادات الجهاز.");
-      }
-      return;
-    }
+    const langChain = isIOS
+      ? ["ar-SA", "ar-JO"]
+      : ["ar-PS", "ar-JO", "ar-SA"];
 
-    const recognition = new Recognition();
-    const isIOS = /iPad|iPhone|iPod/i.test(navigator.userAgent);
-    recognition.lang = isIOS ? "ar-SA" : "ar-JO";
-    recognition.continuous = false;
-    recognition.interimResults = !isIOS;
-    recognition.maxAlternatives = 3;
-    recognition.onstart = () => setIsListening(true);
-    recognition.onend = () => setIsListening(false);
-    recognition.onerror = (event) => {
-      setIsListening(false);
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        setChatError("يرجى السماح للموقع باستخدام المايكروفون للتحدث.");
-      } else if (event.error === "network") {
-        setChatError("خدمة التعرف الصوتي الشبكية غير متاحة مؤقتًا. جرّب Chrome أو Edge أو اكتب رسالتك.");
-      } else if (event.error === "audio-capture") {
-        setChatError("تعذّر الالتقاط من المايكروفون. تحقق أنه غير مستخدم في تطبيق آخر.");
-      } else if (event.error === "no-speech") {
-        setChatError(null);
-      } else if (event.error === "nomatch") {
-        setChatError("لم أفهم الكلام بوضوح. تحدث أقرب للميكروفون وهدوءًا، ثم حاول مرة أخرى.");
-      } else {
-        setChatError("تعذّر التعرف على الصوت. تأكد من وضوح الكلام ثم حاول مرة أخرى.");
+    const launchRecognition = (langIdx: number) => {
+      try {
+        const recognition = new Recognition();
+        latestInterimVoiceRef.current = "";
+        voiceSentRef.current = false;
+
+        recognition.lang = langChain[langIdx] ?? "ar-JO";
+        recognition.continuous = false;
+        recognition.interimResults = !isIOS;
+        recognition.maxAlternatives = 5;
+
+        recognition.onstart = () => setIsListening(true);
+
+        recognition.onend = () => {
+          setIsListening(false);
+          const fallbackInterim = latestInterimVoiceRef.current.trim();
+          if (!voiceSentRef.current && fallbackInterim) {
+            voiceSentRef.current = true;
+            latestInterimVoiceRef.current = "";
+            setInputValue("");
+            void handleSendText(fallbackInterim, true, [fallbackInterim]);
+          }
+        };
+
+        recognition.onerror = (event) => {
+          setIsListening(false);
+          if (
+            event.error === "language-not-supported" &&
+            langIdx + 1 < langChain.length
+          ) {
+            launchRecognition(langIdx + 1);
+            return;
+          }
+          if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+            focusKeyboardMicWithTip(
+              isIOS
+                ? "فعّل المايك والإملاء الصوتي للـ Safari في الآيفون — أو استخدم المايك 🎙️ في كيبورد الآيفون مباشرة!"
+                : "يرجى السماح للمايكروفون أو استخدام رمز المايك 🎙️ في كيبورد الجوال بالأسفل."
+            );
+          } else if (event.error === "network") {
+            focusKeyboardMicWithTip(
+              "خدمة الصوت الشبكية مشغولة مؤقتاً — يمكنك استخدام المايك 🎙️ في كيبورد الجوال أو الكتابة."
+            );
+          } else if (event.error === "audio-capture") {
+            setVoiceTip("تعذّر فتح المايكروفون — تأكد أنه غير مستخدم بتطبيق آخر.");
+          } else if (event.error === "no-speech") {
+            setVoiceTip("لم يصل أي صوت — اضغط زر المايك وتحدث قرب الجوال.");
+          } else if (event.error === "nomatch") {
+            setVoiceTip("لم يلتقط الصوت بوضوح — جرّب مرة أخرى أو استخدم المايك في كيبورد الجوال.");
+          } else if (event.error !== "aborted") {
+            focusKeyboardMicWithTip(
+              "يمكنك التحدث مباشرة عبر رمز المايك 🎙️ في كيبورد جوالك أو الكتابة هنا."
+            );
+          }
+        };
+
+        recognition.onresult = (event) => {
+          let interimTranscript = "";
+          let finalTranscript = "";
+          const finalAlternatives: string[] = [];
+
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const result = event.results[i];
+            const primary = result[0]?.transcript?.trim() ?? "";
+            if (result.isFinal) {
+              for (let k = 0; k < result.length; k++) {
+                const alt = result[k]?.transcript?.trim();
+                if (alt) finalAlternatives.push(alt);
+              }
+              finalTranscript += (finalTranscript ? " " : "") + primary;
+            } else {
+              interimTranscript += (interimTranscript ? " " : "") + primary;
+            }
+          }
+
+          if (interimTranscript) {
+            latestInterimVoiceRef.current = interimTranscript;
+            setInputValue(interimTranscript);
+          }
+
+          if (finalTranscript) {
+            voiceSentRef.current = true;
+            latestInterimVoiceRef.current = "";
+            const candidates = Array.from(
+              new Set([finalTranscript.trim(), ...finalAlternatives])
+            );
+            const bestSpoken = pickBestVoiceTranscript(candidates, menu);
+            setInputValue("");
+            void handleSendText(bestSpoken || finalTranscript.trim(), true, candidates);
+            if (!isIOS) {
+              recognition.stop();
+            }
+          }
+        };
+
+        recognitionRef.current = recognition;
+        recognition.start();
+      } catch {
+        setIsListening(false);
+        focusKeyboardMicWithTip(
+          "اضغط على المربع وتحدث عبر رمز المايك 🎙️ في كيبورد جوالك مباشرة!"
+        );
       }
     };
-    recognition.onresult = (event) => {
-      let interimTranscript = "";
-      let finalTranscript = "";
 
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i];
-        const transcript = result[0]?.transcript?.trim() ?? "";
-        if (result.isFinal) {
-          finalTranscript += transcript;
-        } else {
-          interimTranscript += transcript;
-        }
-      }
-
-      if (interimTranscript) {
-        setInputValue(interimTranscript);
-      }
-      if (finalTranscript) {
-        const spokenText = finalTranscript.trim();
-        setInputValue("");
-        void handleSendText(spokenText);
-        recognition.stop();
-      }
-    };
-
-    recognitionRef.current = recognition;
-    recognition.start();
+    launchRecognition(0);
   }
 
   useEffect(() => {
@@ -643,12 +741,18 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
     };
   }, []);
 
-  async function handleSendText(textToSend: string, appendUserBubble = true) {
+  async function handleSendText(
+    textToSend: string,
+    appendUserBubble = true,
+    voiceAlternatives: string[] = []
+  ) {
     const trimmed = textToSend.trim();
     if (!trimmed || isBotTyping) return;
 
     setChatError(null);
+    setVoiceTip(null);
     setLastFailedMessage(null);
+    primeMobileSpeech();
 
     let nextHistory = messages;
     if (appendUserBubble) {
@@ -665,7 +769,13 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
 
     setIsBotTyping(true);
     try {
-      const reply = await sendChatMessage(tableCode, trimmed, nextHistory, cart);
+      const reply = await sendChatMessage(
+        tableCode,
+        trimmed,
+        nextHistory,
+        cart,
+        voiceAlternatives
+      );
 
       const actionsPayload =
         reply.cartActions?.map((a) => ({
@@ -781,8 +891,8 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       {/* Luxury Sugar-Ivory & Black Concierge Frame */}
       <div className="fixed inset-0 z-10 flex w-full flex-col overflow-hidden bg-brand-cream sm:relative sm:h-[88dvh] sm:min-h-[640px] sm:max-w-[460px] sm:rounded-[28px] sm:border-2 sm:border-[#b9934c]/60 sm:shadow-soft">
         <BaronCorners />
-        {/* Sugar-Ivory Header with Official Crest & Black Typography */}
-        <header className="relative z-10 shrink-0 border-b border-[#b9934c]/55 bg-brand-surface/95 px-3 pb-3 pt-3 text-brand-dark backdrop-blur sm:px-4 sm:pb-3.5 sm:pt-4">
+        {/* Luxury Sugar-Ivory & Gold Concierge Frame */}
+        <header className="relative z-10 shrink-0 border-b border-[#b9934c]/45 bg-brand-surface/96 px-3 pb-2.5 pt-3 text-brand-dark shadow-[0_6px_22px_rgba(20,16,10,0.06)] backdrop-blur-md sm:px-4 sm:pb-3 sm:pt-3.5">
           <div className="flex items-center justify-between gap-1.5">
             <button
               type="button"
@@ -805,7 +915,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                 data-active={isMenuOpen}
                 onClick={() => setIsMenuOpen(true)}
                 aria-label="عرض المنيو"
-                className="btn-luxury inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] px-2.5 py-2 text-xs font-bold sm:px-3"
+                className="btn-luxury inline-flex min-h-[44px] items-center gap-1.5 rounded-[14px] px-2.5 py-2 text-xs font-bold sm:px-3"
               >
                 <BookOpen className="h-4 w-4" aria-hidden="true" />
                 <span>المنيو</span>
@@ -816,7 +926,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                 data-active={isCartOpen}
                 onClick={() => setIsCartOpen(true)}
                 aria-label={`فتح السلة (${cartCount} أصناف)`}
-                className="btn-luxury relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-[12px] px-3 py-2 text-xs font-bold"
+                className="btn-luxury relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-[14px] px-3 py-2 text-xs font-bold"
               >
                 <ShoppingBag className="h-4 w-4" aria-hidden="true" />
                 {cartCount > 0 ? (
@@ -834,12 +944,49 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
             </div>
           </div>
 
+          {/* Concierge Status & Voice Controls Strip */}
+          <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#b9934c]/20 pt-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-brand-sage">
+              <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.18)]" />
+              <span>النادل الذكي جاهز لخدمتكم</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setVoiceOutputEnabled((enabled) => {
+                  const next = !enabled;
+                  if (!next && typeof window !== "undefined" && "speechSynthesis" in window) {
+                    window.speechSynthesis.cancel();
+                  }
+                  return next;
+                });
+              }}
+              aria-label={voiceOutputEnabled ? "إيقاف صوت ردود النادل" : "تشغيل صوت ردود النادل"}
+              aria-pressed={voiceOutputEnabled}
+              data-active={voiceOutputEnabled}
+              className="btn-luxury inline-flex min-h-[34px] items-center gap-1.5 rounded-pill px-3 py-1 text-[11px] font-bold"
+            >
+              {voiceOutputEnabled ? (
+                <>
+                  <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>الصوت مفعل</span>
+                </>
+              ) : (
+                <>
+                  <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>الصوت مكتوم</span>
+                </>
+              )}
+            </button>
+          </div>
+
           {activeOrder && viewMode === "chat" ? (
-            <div className="mt-3 flex flex-wrap items-center gap-2">
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setViewMode("order")}
-                className="flex min-h-[44px] flex-1 items-center justify-between rounded-[12px] border border-[#b9934c]/45 bg-brand-gold-soft/75 px-3.5 py-2 text-xs font-bold text-brand-dark transition hover:bg-brand-gold-soft"
+                className="flex min-h-[44px] flex-1 items-center justify-between rounded-[14px] border border-[#b9934c]/55 bg-brand-gold-soft/85 px-3.5 py-2 text-xs font-bold text-brand-dark shadow-sm transition hover:bg-brand-gold-soft"
               >
                 <span className="flex items-center gap-1.5">
                   <Clock className="h-4 w-4 text-brand-dark" aria-hidden="true" />
@@ -852,7 +999,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                   type="button"
                   disabled={isBotTyping}
                   onClick={() => void handleSendText("فحم للأرجيلة")}
-                  className="btn-luxury inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[12px] px-3 py-2 text-xs font-bold"
+                  className="btn-luxury inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[14px] px-3 py-2 text-xs font-bold"
                 >
                   <span>🔥 طلب فحم</span>
                 </button>
@@ -870,7 +1017,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#1a140e]/55 via-[#18120c]/45 to-[#140f0a]/65"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#17120c]/68 via-[#14100b]/58 to-[#110c07]/76"
           />
 
           {viewMode === "order" && activeOrder ? (
@@ -883,79 +1030,123 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
               />
             </main>
           ) : (
-            <main className="relative z-10 h-full space-y-4 overflow-y-auto px-4 py-4">
-              {/* Baron Palace Cover Crest Intro */}
-              <div className="relative overflow-hidden rounded-[18px] border border-[#b9934c]/70 bg-brand-cream/95 px-4 py-3 text-center shadow-soft backdrop-blur-[2px]">
+            <main className="relative z-10 h-full space-y-4 overflow-y-auto px-3.5 py-4 sm:px-4">
+              {/* Luxury Concierge Hero Welcome & 1-Tap Guided Tiles */}
+              <section
+                aria-label="بطاقة الترحيب السريع"
+                className="relative overflow-hidden rounded-[22px] border border-[#c8a055]/65 bg-brand-cream/95 p-4 shadow-[0_14px_34px_rgba(14,10,6,0.28)] backdrop-blur-md"
+              >
                 <BaronCorners gold />
-                <div className="relative z-10 flex items-center justify-center gap-3">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/brand/baron-crest.jpg"
-                    alt="شعار قصر البارون"
-                    className="h-14 w-14 rounded-[12px] border border-[#b9934c]/70 object-cover shadow-sm"
-                  />
-                  <div className="text-right">
-                    <p className="luxury-italic text-sm font-bold text-brand-dark">
-                      {RESTAURANT_FULL_NAME}
-                    </p>
-                    <p className="mt-0.5 text-xs font-medium text-brand-sage">
-                      {RESTAURANT_SUBTITLE} · طاولة {tableCode}
-                    </p>
+                <div className="relative z-10">
+                  <div className="flex items-center gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/brand/baron-crest.jpg"
+                      alt="شعار قصر البارون"
+                      className="h-14 w-14 shrink-0 rounded-[14px] border border-[#b9934c]/75 object-cover shadow-sm"
+                    />
+                    <div className="min-w-0 flex-1 text-right">
+                      <p className="luxury-italic text-sm font-bold text-brand-dark sm:text-base">
+                        {RESTAURANT_FULL_NAME}
+                      </p>
+                      <p className="mt-0.5 text-xs font-medium text-brand-sage">
+                        {RESTAURANT_SUBTITLE} · طاولة {tableCode}
+                      </p>
+                      <p className="mt-1 text-[11px] font-bold text-[#8b6b2e]">
+                        ✦ اطلب بالكلام أو الكتابة، أو اختر مباشرة من الاختصارات
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    {DISCOVERY_SHORTCUTS.map((tile) => (
+                      <button
+                        key={tile.label}
+                        type="button"
+                        disabled={isBotTyping}
+                        onClick={() => {
+                          if (tile.action === "menu") {
+                            setIsMenuOpen(true);
+                          } else if (tile.prompt) {
+                            void handleSendText(tile.prompt);
+                          }
+                        }}
+                        className="btn-luxury flex min-h-[44px] items-center justify-start gap-2 rounded-[14px] px-3 py-2 text-right text-xs font-bold shadow-sm disabled:opacity-50"
+                      >
+                        <span aria-hidden="true" className="text-base">
+                          {tile.emoji}
+                        </span>
+                        <span className="truncate">{tile.label}</span>
+                      </button>
+                    ))}
                   </div>
                 </div>
-              </div>
+              </section>
 
               <div
                 role="log"
                 aria-live="polite"
                 aria-label="محادثة النادل الذكي"
-                className="space-y-4"
+                className="space-y-4 pb-2"
               >
                 {messages.map((msg) => {
                   const isUser = msg.role === "user";
                   return (
                     <div
                       key={msg.id}
-                      className={`flex flex-col ${
+                      className={`chat-msg-enter flex flex-col ${
                         isUser ? "items-start" : "items-end"
                       }`}
                     >
                       <div
-                        className={`max-w-[88%] px-4 py-3.5 text-sm leading-[1.85] text-brand-dark backdrop-blur-[2px] ${
+                        className={`max-w-[90%] px-4 py-3.5 text-sm leading-[1.8] text-brand-dark backdrop-blur-md ${
                           isUser
-                            ? "rounded-[18px] rounded-tr-[4px] border border-[#b9934c]/55 bg-[#efe7d6]/95 shadow-soft"
-                            : "rounded-[18px] rounded-tl-[4px] border border-[#b9934c]/65 bg-brand-surface/95 shadow-soft"
+                            ? "rounded-[20px] rounded-tr-[6px] border border-[#b9934c]/70 bg-gradient-to-br from-[#f6efe0] to-[#ece0c8] shadow-[0_10px_26px_rgba(14,10,6,0.2)]"
+                            : "rounded-[20px] rounded-tl-[6px] border border-[#c8a055]/60 bg-[#fffdf9]/96 shadow-[0_10px_28px_rgba(14,10,6,0.22)]"
                         }`}
                       >
-                        <span className="mb-1 flex items-center gap-1 text-[10px] font-bold text-brand-sage">
-                          {isUser ? (
-                            `طاولة ${tableCode}`
-                          ) : (
-                            <>
-                              <Sparkles
-                                className="h-3 w-3 text-brand-gold"
-                                aria-hidden="true"
-                              />
-                              <span>النادل الخاص · {RESTAURANT_FULL_NAME}</span>
-                            </>
-                          )}
-                        </span>
-                        <p className="whitespace-pre-line text-brand-dark">
+                        <div className="mb-1.5 flex items-center justify-between gap-3">
+                          <span className="flex items-center gap-1.5 text-[11px] font-bold text-[#7c5e25]">
+                            {isUser ? (
+                              <>
+                                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-brand-dark text-[9px] text-white">
+                                  {tableCode}
+                                </span>
+                                <span>طاولة {tableCode}</span>
+                              </>
+                            ) : (
+                              <>
+                                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#b9934c]/60 bg-brand-gold-soft">
+                                  <Sparkles
+                                    className="h-3 w-3 text-[#9a752e]"
+                                    aria-hidden="true"
+                                  />
+                                </span>
+                                <span>النادل الخاص · قصر البارون</span>
+                              </>
+                            )}
+                          </span>
+                          <span className="text-[10px] font-medium text-brand-sage/85">
+                            {formatMessageTime(msg.timestamp)}
+                          </span>
+                        </div>
+
+                        <p className="whitespace-pre-line text-[13.5px] leading-[1.85] text-brand-dark sm:text-sm">
                           {msg.text}
                         </p>
 
                         {msg.cartActions && msg.cartActions.length > 0 ? (
-                          <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-[#b9934c]/20 pt-2.5">
                             {msg.cartActions.map((act, idx) => (
                               <span
                                 key={`${act.item.id}-${idx}`}
-                                className="inline-flex items-center gap-1 rounded-[10px] border border-[#b9934c]/45 bg-brand-gold-soft px-2.5 py-1 text-[11px] font-bold text-brand-dark"
+                                className="inline-flex items-center gap-1.5 rounded-pill border border-[#b9934c]/55 bg-brand-gold-soft px-3 py-1 text-[11px] font-bold text-brand-dark"
                               >
                                 <Check
-                                  className="h-3 w-3 text-brand-dark"
+                                  className="h-3.5 w-3.5 text-emerald-800"
                                   aria-hidden="true"
                                 />
-                                أُضيف لطلبكم: {act.item.name}
+                                أُضيف للسلة: {act.item.name}
                                 {act.notes ? ` (${act.notes})` : ""}
                               </span>
                             ))}
@@ -963,7 +1154,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                         ) : null}
 
                         {msg.serviceTag ? (
-                          <div className="mt-2.5 rounded-[10px] border border-[#b9934c]/45 bg-brand-gold-soft px-3 py-1.5 text-[11px] font-bold text-brand-dark">
+                          <div className="mt-2.5 rounded-[12px] border border-[#b9934c]/50 bg-brand-gold-soft/90 px-3 py-2 text-[11px] font-bold text-brand-dark">
                             ✦ {msg.serviceTag}
                           </div>
                         ) : null}
@@ -972,7 +1163,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                           <button
                             type="button"
                             onClick={() => setViewMode("order")}
-                            className="btn-luxury mt-3 flex min-h-[44px] w-full items-center justify-between rounded-[12px] px-3.5 py-2 text-xs font-bold"
+                            className="btn-luxury mt-3 flex min-h-[44px] w-full items-center justify-between rounded-[14px] px-3.5 py-2 text-xs font-bold"
                           >
                             <span>
                               حالة الطلب الآن: {STATUS_LABEL[activeOrder.status]}
@@ -1014,6 +1205,9 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
 
                       {msg.suggestedItems && msg.suggestedItems.length > 0 ? (
                         <div className="mt-2.5 w-full space-y-2">
+                          <p className="px-1 text-[11px] font-bold text-[#f3dfb4] drop-shadow-sm">
+                            ✦ اختر وأضف بضغطة واحدة
+                          </p>
                           {msg.suggestedItems.map((suggested) => {
                             const freshItem =
                               menuById.get(suggested.id) ?? suggested;
@@ -1034,18 +1228,24 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                 })}
 
                 {isBotTyping ? (
-                  <div className="flex items-end justify-end">
+                  <div className="chat-msg-enter flex items-end justify-end">
                     <div
                       aria-label="النادل الخاص يكتب الآن"
-                      className="flex items-center gap-2 rounded-[18px] rounded-tl-[4px] border border-[#b9934c]/45 bg-brand-surface px-4 py-3 shadow-card"
+                      className="flex items-center gap-2.5 rounded-[20px] rounded-tl-[6px] border border-[#c8a055]/60 bg-[#fffdf9]/95 px-4 py-3 shadow-[0_8px_24px_rgba(14,10,6,0.2)] backdrop-blur-md"
                     >
+                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#b9934c]/60 bg-brand-gold-soft">
+                        <Sparkles
+                          className="h-3 w-3 text-[#9a752e]"
+                          aria-hidden="true"
+                        />
+                      </span>
                       <span className="text-xs font-bold text-brand-dark">
-                        النادل الخاص يرد الآن
+                        النادل الخاص يجهز الرد
                       </span>
                       <span className="flex items-center gap-1">
-                        <span className="typing-dot-1 h-1.5 w-1.5 rounded-full bg-brand-dark" />
-                        <span className="typing-dot-2 h-1.5 w-1.5 rounded-full bg-brand-dark" />
-                        <span className="typing-dot-3 h-1.5 w-1.5 rounded-full bg-brand-dark" />
+                        <span className="typing-dot-1 h-1.5 w-1.5 rounded-full bg-[#b9934c]" />
+                        <span className="typing-dot-2 h-1.5 w-1.5 rounded-full bg-[#b9934c]" />
+                        <span className="typing-dot-3 h-1.5 w-1.5 rounded-full bg-[#b9934c]" />
                       </span>
                     </div>
                   </div>
@@ -1069,52 +1269,94 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
           )}
         </div>
 
-        {/* Bottom Composer */}
+        {/* Soft Floating Luxury Bottom Composer Dock */}
         {viewMode === "chat" ? (
-          <div className="z-20 shrink-0 border-t border-[#b9934c]/35 bg-brand-surface px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5">
+          <div className="z-20 shrink-0 border-t border-[#b9934c]/40 bg-brand-surface/96 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-10px_28px_rgba(14,10,6,0.12)] backdrop-blur-md">
               {cartCount > 0 ? (
-                <div className="mb-2.5 flex items-center justify-between gap-2 rounded-[14px] border border-[#b9934c]/50 bg-brand-gold-soft/70 px-3.5 py-2">
+                <div className="mb-2.5 flex items-center justify-between gap-2 rounded-[16px] border border-[#b9934c]/65 bg-gradient-to-l from-[#f7efe0] to-[#efe3cb] px-3.5 py-2 shadow-sm">
                   <button
                     type="button"
                     onClick={() => setIsCartOpen(true)}
                     className="min-h-[44px] flex-1 text-right text-xs font-bold text-brand-dark"
                   >
-                    طلبكم ({cartCount} أصناف) · {cartTotal} {CURRENCY_LABEL}
+                    <span className="ml-1.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-brand-dark px-1.5 text-[11px] text-white">
+                      {cartCount}
+                    </span>
+                    طلبكم بالسلة · {cartTotal} {CURRENCY_LABEL}
                   </button>
                   <button
                     type="button"
                     disabled={isSubmittingOrder}
                     onClick={() => void submitOrderNow(cart, orderNotes)}
-                    className="btn-luxury min-h-[44px] shrink-0 rounded-[10px] px-4 py-2 text-xs font-bold disabled:opacity-60"
+                    className="btn-luxury min-h-[44px] shrink-0 rounded-[12px] px-4 py-2 text-xs font-bold disabled:opacity-60"
                   >
                     إرسال الطلب للكابتن ✓
                   </button>
                 </div>
               ) : null}
 
-              <div
-                className="no-scrollbar mb-2 flex gap-1.5 overflow-x-auto pb-1"
-                aria-label="اقتراحات سريعة"
-              >
-                {latestQuickReplies.map((suggestion) => (
+              {isListening ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="mb-2 flex items-center justify-between gap-2 rounded-pill border border-red-200 bg-red-50/95 px-3.5 py-1.5 text-xs font-bold text-red-800"
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="h-2 w-2 shrink-0 animate-ping rounded-full bg-red-600" />
+                    <span>جاري الاستماع باللهجة الفلسطينية... تحدث بطلبك</span>
+                  </span>
                   <button
-                    key={suggestion}
                     type="button"
-                    disabled={isBotTyping}
-                    onClick={() => handleSendText(suggestion)}
-                    className="btn-luxury min-h-[44px] shrink-0 rounded-pill px-3.5 py-2 text-xs font-bold disabled:opacity-50"
+                    onClick={() => recognitionRef.current?.stop()}
+                    className="rounded-pill bg-red-600 px-2.5 py-0.5 text-[11px] font-bold text-white"
                   >
-                    {suggestion}
+                    إيقاف وإرسال
                   </button>
-                ))}
-              </div>
+                </div>
+              ) : voiceTip ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="mb-2 flex items-center justify-between gap-2 rounded-[14px] border border-[#b9934c]/60 bg-brand-gold-soft/95 px-3 py-2 text-[11px] font-bold text-brand-dark"
+                >
+                  <span>🎙️ {voiceTip}</span>
+                  <button
+                    type="button"
+                    aria-label="إغلاق التنبيه"
+                    onClick={() => setVoiceTip(null)}
+                    className="shrink-0 rounded-full p-1 hover:bg-black/5"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <div
+                  className="no-scrollbar mb-2 flex gap-1.5 overflow-x-auto pb-0.5"
+                  aria-label="اقتراحات سريعة"
+                >
+                  {latestQuickReplies.map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      disabled={isBotTyping}
+                      onClick={() => handleSendText(suggestion)}
+                      className="btn-luxury min-h-[40px] shrink-0 rounded-pill px-3.5 py-1.5 text-xs font-bold disabled:opacity-50"
+                    >
+                      <span className="ml-1 text-[#b9934c]" aria-hidden="true">
+                        ✦
+                      </span>
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   void handleSendText(inputValue);
                 }}
-                className="flex items-center gap-2"
+                className="flex items-center gap-1.5 rounded-[20px] border border-[#b9934c]/55 bg-white p-1.5 shadow-sm transition focus-within:border-brand-dark focus-within:ring-2 focus-within:ring-[#b9934c]/25"
               >
                 <label htmlFor="chat-input" className="sr-only">
                   اكتب طلبك أو سؤالك للنادل الذكي
@@ -1123,12 +1365,13 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                   type="button"
                   onClick={startVoiceInput}
                   disabled={isBotTyping}
+                  data-active={isListening}
                   aria-label={isListening ? "إيقاف التسجيل الصوتي" : "التحدث للنادل الذكي"}
                   aria-pressed={isListening}
-                  className={`inline-flex min-h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[14px] border transition disabled:opacity-50 ${
+                  className={`inline-flex min-h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[14px] transition disabled:opacity-50 ${
                     isListening
-                      ? "border-red-600 bg-red-50 text-red-700"
-                      : "border-brand-border bg-brand-cream text-brand-dark"
+                      ? "border border-red-600 bg-red-600 text-white shadow-sm"
+                      : "btn-luxury"
                   }`}
                 >
                   {isListening ? (
@@ -1138,45 +1381,24 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                   )}
                 </button>
                 <input
+                  ref={chatInputRef}
                   id="chat-input"
                   type="text"
                   enterKeyHint="send"
                   autoComplete="off"
                   value={inputValue}
-                  onChange={(e) => setInputValue(e.target.value)}
-                  placeholder="تفضّل بإخباري بما ترغب بطلبه..."
-                  className="min-h-[46px] min-w-0 flex-1 rounded-[14px] border border-brand-border bg-brand-cream px-3.5 text-base text-brand-dark placeholder:text-brand-sage focus:border-brand-dark focus:outline-none sm:text-sm"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setVoiceOutputEnabled((enabled) => {
-                      const next = !enabled;
-                      if (!next && typeof window !== "undefined" && "speechSynthesis" in window) {
-                        window.speechSynthesis.cancel();
-                      }
-                      return next;
-                    });
+                  onChange={(e) => {
+                    setInputValue(e.target.value);
+                    if (voiceTip) setVoiceTip(null);
                   }}
-                  aria-label={voiceOutputEnabled ? "إيقاف صوت ردود النادل" : "تشغيل صوت ردود النادل"}
-                  aria-pressed={voiceOutputEnabled}
-                  className={`inline-flex min-h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[14px] border transition ${
-                    voiceOutputEnabled
-                      ? "border-brand-gold bg-brand-gold-soft text-brand-dark"
-                      : "border-brand-border bg-brand-cream text-brand-sage"
-                  }`}
-                >
-                  {voiceOutputEnabled ? (
-                    <Volume2 className="h-5 w-5" aria-hidden="true" />
-                  ) : (
-                    <VolumeX className="h-5 w-5" aria-hidden="true" />
-                  )}
-                </button>
+                  placeholder="اطلب ما تشتهي أو اسأل النادل..."
+                  className="min-h-[44px] min-w-0 flex-1 bg-transparent px-2 text-base text-brand-dark placeholder:text-brand-sage/85 focus:outline-none sm:text-sm"
+                />
                 <button
                   type="submit"
                   disabled={!inputValue.trim() || isBotTyping}
                   aria-label="إرسال الرسالة"
-                  className="btn-luxury inline-flex min-h-[46px] min-w-[58px] shrink-0 items-center justify-center gap-1.5 rounded-[14px] px-4 text-xs font-bold shadow-sm disabled:opacity-50"
+                  className="btn-luxury inline-flex min-h-[44px] min-w-[64px] shrink-0 items-center justify-center gap-1.5 rounded-[14px] px-4 text-xs font-bold shadow-sm disabled:opacity-45"
                 >
                   <Send className="h-4 w-4" aria-hidden="true" />
                   <span>إرسال</span>

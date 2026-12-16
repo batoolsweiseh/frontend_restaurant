@@ -2,7 +2,10 @@ import {
   buildPairingFollowUpMessage,
   buildWelcomeMessage,
   generateBotReply,
+  pickBestVoiceTranscript,
 } from "@/lib/mock/bot";
+
+export { pickBestVoiceTranscript };
 import { ChatMessage, MenuItem, OrderItem } from "@/lib/types";
 import { delay, fetchSharedSnapshot } from "./storage";
 
@@ -17,7 +20,8 @@ export async function sendChatMessage(
   tableCode: string,
   message: string,
   history: ChatMessage[] = [],
-  currentCart: OrderItem[] = []
+  currentCart: OrderItem[] = [],
+  voiceAlternatives: string[] = []
 ): Promise<ChatMessage> {
   await delay(450);
   const snapshot = await fetchSharedSnapshot();
@@ -27,7 +31,8 @@ export async function sendChatMessage(
     tableCode,
     history,
     currentCart,
-    snapshot.orders
+    snapshot.orders,
+    voiceAlternatives
   );
 }
 

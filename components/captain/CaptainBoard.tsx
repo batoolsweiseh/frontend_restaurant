@@ -25,8 +25,28 @@ export function CaptainBoard() {
   }, []);
 
   useEffect(() => {
-    void loadOrders();
-    return subscribeToStoreUpdates(() => void loadOrders());
+    let cancelled = false;
+    async function init() {
+      try {
+        const list = await getCaptainOrders();
+        if (cancelled) return;
+        setOrders(list);
+        setError(null);
+      } catch (loadError) {
+        if (cancelled) return;
+        setError(loadError instanceof Error ? loadError.message : "تعذر تحميل الطلبات");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void init();
+    const unsubscribe = subscribeToStoreUpdates(() => {
+      void loadOrders();
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, [loadOrders]);
 
   async function handleApprove(orderId: string) {

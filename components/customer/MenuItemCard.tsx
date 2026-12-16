@@ -108,10 +108,10 @@ export function MenuItemCard({
 
   return (
     <article
-      className={`flex items-center justify-between gap-3 rounded-[16px] border px-4 py-3.5 transition ${
+      className={`chat-msg-enter flex items-center justify-between gap-3 rounded-[18px] border px-4 py-3.5 backdrop-blur-sm transition ${
         item.available
-          ? "border-[#b9934c]/45 bg-brand-surface shadow-card hover:border-brand-dark/50"
-          : "border-brand-border bg-brand-muted/70 opacity-70"
+          ? "border-[#b9934c]/55 bg-[#fffdf9]/96 shadow-[0_8px_22px_rgba(20,16,10,0.1)] hover:border-[#b9934c]"
+          : "border-brand-border bg-brand-muted/80 opacity-70"
       }`}
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -121,8 +121,13 @@ export function MenuItemCard({
           size={compact ? "sm" : "md"}
         />
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <h3 className="text-sm font-bold text-brand-dark">{item.name}</h3>
+            {item.popular ? (
+              <span className="rounded-pill border border-[#b9934c]/45 bg-brand-gold-soft px-2 py-0.5 text-[10px] font-bold text-[#7c5c20]">
+                ✦ مميز
+              </span>
+            ) : null}
             {item.nameEn ? (
               <span
                 dir="ltr"
@@ -138,19 +143,23 @@ export function MenuItemCard({
             ) : null}
           </div>
 
-          {!compact && cleanMenuDescription(item.description) ? (
-            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-brand-sage">
+          {cleanMenuDescription(item.description) ? (
+            <p
+              className={`mt-1 text-xs leading-relaxed text-brand-sage ${
+                compact ? "line-clamp-1" : "line-clamp-2"
+              }`}
+            >
               {cleanMenuDescription(item.description)}
             </p>
           ) : null}
 
-          <div className="mt-1.5 flex items-center gap-2">
-            <span className="text-xs font-bold text-brand-dark">
+          <div className="mt-2 flex items-center gap-2">
+            <span className="rounded-pill bg-brand-gold-soft/85 px-2.5 py-0.5 text-xs font-bold text-brand-dark">
               {item.needsPriceCheck
                 ? "السعر يُؤكّد مع المطعم"
                 : `${item.price} ${CURRENCY_LABEL}`}
             </span>
-            <span className="h-[1px] flex-1 bg-[#b9934c]/30" />
+            <span className="h-[1px] flex-1 bg-gradient-to-l from-[#b9934c]/40 to-transparent" />
           </div>
         </div>
       </div>
@@ -161,7 +170,7 @@ export function MenuItemCard({
         aria-disabled={!item.available || item.needsPriceCheck}
         data-active={item.available && !item.needsPriceCheck && quantityInCart > 0}
         onClick={() => onAdd(item)}
-        className={`inline-flex min-h-[44px] min-w-[78px] shrink-0 items-center justify-center gap-1.5 rounded-[12px] px-4 py-2 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-dark ${
+        className={`inline-flex min-h-[44px] min-w-[82px] shrink-0 items-center justify-center gap-1.5 rounded-[14px] px-3.5 py-2 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-dark ${
           item.available && !item.needsPriceCheck
             ? "btn-luxury"
             : "cursor-not-allowed border border-brand-border bg-brand-muted text-brand-sage"
