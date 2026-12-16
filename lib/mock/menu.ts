@@ -54,6 +54,17 @@ const POPULAR_IDS = new Set([
   150, 162, 167, 189, 207, 223, 229, 241, 253, 282,
 ]);
 
+const SIGNATURE_PHOTOS: Record<number, string> = {
+  1: "/brand/dish-breakfast.jpg",
+  2: "/brand/dish-breakfast.jpg",
+  39: "/brand/dish-fajita.jpg",
+  101: "/brand/dish-baron.jpg",
+  107: "/brand/dish-baron.jpg",
+  150: "/brand/dish-grill.jpg",
+  223: "/brand/dish-drinks.jpg",
+  229: "/brand/dish-drinks.jpg",
+};
+
 const RAW_MENU: RawRow[] = [
   [1, "الافطارات", "أكل", "إفطار فلسطيني", "Palestinian Breakfast", 60, "حمص، فول، فلافل، جبنة بلدية، لبنة، أومليت، منقوشة جبنة وزعتر، زيت وزعتر، مخللات وخضار، شاي", "لشخصين", "المطبخ"],
   [2, "الافطارات", "أكل", "إفطار البارون", "Baron Breakfast", 50, "أومليت، زبدة، عسل، مربى، حلاوة، لبنة، مرتديلا مشكلة، فوكاتشا، كرواسون، أجبان مشكلة، عصير برتقال", "لشخصين", "المطبخ"],
@@ -366,7 +377,7 @@ export const INITIAL_MENU_ITEMS: MenuItem[] = RAW_MENU.map(
       itemType,
       station: mapStation(stationAr),
       options: options || undefined,
-      image: CATEGORY_EMOJI[category] ?? "🍽️",
+      image: SIGNATURE_PHOTOS[num] ?? CATEGORY_EMOJI[category] ?? "🍽️",
       available: true,
       popular: POPULAR_IDS.has(num),
       healthy: isHealthy,

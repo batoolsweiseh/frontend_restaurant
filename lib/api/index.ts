@@ -2,6 +2,7 @@ export { getAdminSummary } from "./admin";
 export {
   getDrinkPairingForAddedItem,
   getInitialChatMessages,
+  getTimeBasedSuggestions,
   pickBestVoiceTranscript,
   sendChatMessage,
 } from "./chat";

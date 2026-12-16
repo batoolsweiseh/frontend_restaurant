@@ -91,7 +91,7 @@ export function TablesQrManager({ tables, onRefresh }: TablesQrManagerProps) {
             الطاولات ورموز QR
           </h2>
           <p className="text-xs text-brand-sage">
-            كل رمز QR يفتح محادثة النادل الذكي الخاصة بالطاولة مباشرة.
+            كل رمز QR يفتح المنيو وخدمة أبو سليم الخاصة بالطاولة مباشرة.
           </p>
         </div>
 
@@ -221,7 +221,7 @@ export function TablesQrManager({ tables, onRefresh }: TablesQrManagerProps) {
                 </div>
 
                 <p className="mt-2 text-xs text-brand-sage">
-                  امسح الرمز للطلب من النادل الذكي
+                  امسح الرمز لتصفح المنيو والطلب من طاولتك
                 </p>
 
                 <div className="no-print mt-4 flex w-full flex-wrap items-center justify-center gap-2 border-t border-brand-border/70 pt-3">

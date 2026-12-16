@@ -20,18 +20,18 @@ const STEPS: {
 }[] = [
   {
     key: "new",
-    label: "تم الاستلام",
+    label: "استلمنا طلبك",
     description: "استلمنا طلبكم الكريم وتم تثبيته لطاولتكم",
   },
   {
     key: "preparing",
     label: "قيد التحضير",
-    description: "يُحضّر طلبكم الآن بعناية فائقة ليكون طازجاً",
+    description: "شيفات قصر البارون بحضروا طلبكم الآن طازجاً وبكل عناية",
   },
   {
     key: "ready",
-    label: "جاهز للتقديم",
-    description: "طلبكم جاهز الآن وفي طريقه إلى مائدتكم، بالهناء والشفاء",
+    label: "جاهز",
+    description: "طلبكم جاهز الآن وفي طريقه إلى مائدتكم — صحتين وعافية، ويسعدنا دائماً وجودكم معنا!",
   },
 ];
 
@@ -108,14 +108,14 @@ export function OrderStatusTracker({
                   }`}
                 />
                 <p
-                  className={`mt-2 flex items-center justify-center gap-1 text-xs ${
+                  className={`mt-2 flex items-center justify-center gap-1 text-xs sm:text-sm ${
                     isCurrent || isDone
                       ? "font-bold text-brand-dark"
                       : "text-brand-sage"
                   }`}
                 >
                   {isDone ? (
-                    <Check className="h-3.5 w-3.5 text-[#8c6c2f]" aria-hidden="true" />
+                    <Check className="h-4 w-4 text-[#8c6c2f]" aria-hidden="true" />
                   ) : null}
                   {step.label}
                 </p>
@@ -124,7 +124,7 @@ export function OrderStatusTracker({
           })}
         </div>
 
-        <p className="mt-3.5 rounded-[12px] border border-[#b9934c]/25 bg-brand-gold-soft/45 px-3.5 py-2.5 text-center text-xs font-medium text-brand-dark">
+        <p className="mt-4 rounded-[14px] border border-[#b9934c]/30 bg-brand-gold-soft/50 px-4 py-3 text-center text-sm font-medium leading-relaxed text-brand-dark">
           {order.approvalStatus === "pending"
             ? "وصل طلبكم للكابتن للمراجعة، وفور موافقته سيبدأ المطبخ والبار بالتحضير مباشرة"
             : STEPS[currentIndex].description}
@@ -132,23 +132,23 @@ export function OrderStatusTracker({
 
         {/* Order items */}
         <div className="mt-4 border-t border-brand-border/70 pt-3.5">
-          <ul className="space-y-2.5">
+          <ul className="space-y-3">
             {order.items.map((item, idx) => (
               <li
                 key={`${item.menuItemId}-${idx}`}
-                className="flex items-start justify-between gap-2 text-sm"
+                className="flex items-start justify-between gap-2 text-base"
               >
                 <div>
                   <span className="font-bold text-brand-dark">
                     {item.quantity}× {item.name}
                   </span>
                   {item.notes ? (
-                    <span className="mr-1.5 inline-block rounded-pill bg-brand-gold-soft px-2.5 py-0.5 text-[11px] font-bold text-[#7d5e26]">
+                    <span className="mr-1.5 inline-block rounded-pill bg-brand-gold-soft px-2.5 py-0.5 text-xs font-bold text-[#7d5e26]">
                       {item.notes}
                     </span>
                   ) : null}
                 </div>
-                <span className="shrink-0 text-xs font-bold text-brand-dark">
+                <span className="shrink-0 text-sm font-bold text-brand-dark">
                   {item.price * item.quantity} {CURRENCY_LABEL}
                 </span>
               </li>
@@ -156,14 +156,14 @@ export function OrderStatusTracker({
           </ul>
 
           {order.notes ? (
-            <p className="mt-3 rounded-[10px] bg-brand-muted/80 px-3 py-2 text-xs text-brand-dark">
+            <p className="mt-3 rounded-[10px] bg-brand-muted/80 px-3 py-2.5 text-sm text-brand-dark">
               <strong>توصية المائدة:</strong> {order.notes}
             </p>
           ) : null}
 
-          <div className="mt-3.5 flex items-center justify-between border-t border-brand-border/70 pt-3 text-sm font-bold text-brand-dark">
+          <div className="mt-4 flex items-center justify-between border-t border-brand-border/70 pt-3 text-base font-bold text-brand-dark">
             <span>الإجمالي</span>
-            <span className="text-base text-brand-dark">
+            <span className="text-lg text-brand-dark">
               {order.totalPrice} {CURRENCY_LABEL}
             </span>
           </div>
@@ -178,18 +178,18 @@ export function OrderStatusTracker({
           onSubmitted={onFeedbackSubmitted}
         />
       ) : (
-        <div className="rounded-[16px] border border-[#b9934c]/35 bg-brand-gold-soft/50 px-4 py-3.5 text-center text-xs font-bold text-brand-dark">
-          ⭐ بعد ما يوصلكم الأكل بالسلامة، منستنّى تقييمكم للأكل والخدمة في {RESTAURANT_NAME}
+        <div className="rounded-[16px] border border-[#b9934c]/35 bg-brand-gold-soft/50 px-4 py-3.5 text-center text-sm font-bold text-brand-dark">
+          ⭐ شكراً لاختياركم {RESTAURANT_NAME} — بعد ما يوصلكم الأكل بالسلامة منستنّى تقييمكم اللطيف
         </div>
       )}
 
       <button
         type="button"
         onClick={onBackToChat}
-        className="btn-luxury inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-[14px] px-4 py-3 text-sm font-bold shadow-card"
+        className="btn-luxury inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[14px] px-4 py-3 text-base font-bold shadow-card"
       >
-        <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
-        العودة للنادل الخاص أو إضافة طلب
+        <MessageSquarePlus className="h-5 w-5" aria-hidden="true" />
+        العودة إلى أبو سليم أو إضافة طلب
       </button>
     </div>
   );

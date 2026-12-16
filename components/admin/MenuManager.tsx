@@ -183,7 +183,7 @@ export function MenuManager({
         <div>
           <h2 className="text-lg font-bold text-brand-dark">إدارة المنيو</h2>
           <p className="text-xs text-brand-sage">
-            أضف أو عدّل الأصناف وتحكم بتوفرها لحظياً في شاشة الزبون والبوت.
+            أضف أو عدّل الأصناف وتحكم بتوفرها لحظياً في قائمة الزبون ولدى أبو سليم.
           </p>
         </div>
 
@@ -346,7 +346,7 @@ export function MenuManager({
                 htmlFor="item-type"
                 className="block text-xs font-bold text-brand-dark"
               >
-                النوع (لتدريب البوت والتحليلات) *
+                النوع (لتصنيف القائمة والتقارير) *
               </label>
               <select
                 id="item-type"

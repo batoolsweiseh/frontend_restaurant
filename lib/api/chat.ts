@@ -2,10 +2,11 @@ import {
   buildPairingFollowUpMessage,
   buildWelcomeMessage,
   generateBotReply,
+  getTimeBasedSuggestions,
   pickBestVoiceTranscript,
 } from "@/lib/mock/bot";
 
-export { pickBestVoiceTranscript };
+export { getTimeBasedSuggestions, pickBestVoiceTranscript };
 import { ChatMessage, MenuItem, OrderItem } from "@/lib/types";
 import { delay, fetchSharedSnapshot } from "./storage";
 

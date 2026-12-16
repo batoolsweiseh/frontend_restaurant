@@ -8,11 +8,52 @@ export const DEFAULT_QUICK_REPLIES = [
   "بدي مشروب بارد",
 ];
 
+export function getTimeBasedSuggestions(hour: number): {
+  periodLabel: string;
+  suggestions: string[];
+  featuredItemId: string;
+} {
+  if (hour >= 5 && hour < 12) {
+    return {
+      periodLabel: "أهلاً بكم على فطور الصباح",
+      suggestions: [
+        "شو عندكم فطور؟",
+        "موجود فلافل؟",
+        "قهوة عربية",
+        "شاي أسود",
+      ],
+      featuredItemId: "menu-1",
+    };
+  }
+  if (hour >= 12 && hour < 17) {
+    return {
+      periodLabel: "مختارات الغداء الطازجة",
+      suggestions: [
+        "بدي دجاج البارون",
+        "مكس جريل",
+        "بدي فاهيتا جاج",
+        "بدي مشروب بارد",
+      ],
+      featuredItemId: "menu-101",
+    };
+  }
+  return {
+    periodLabel: "سهرة وأمسيات قصر البارون",
+    suggestions: [
+      "بدي فاهيتا جاج",
+      "مكس جريل",
+      "بدي مشروب بارد",
+      "شو عندكم حلويات؟",
+    ],
+    featuredItemId: "menu-39",
+  };
+}
+
 export function buildWelcomeMessage(tableCode: string): ChatMessage {
   return {
     id: `bot-welcome-${tableCode}`,
     role: "bot",
-    text: `أهلاً وسهلاً بكم في ${RESTAURANT_FULL_NAME} · طاولة ${tableCode} ✦\nيشرفني خدمتكم اليوم — عندي كل منيو المطعم (أكل، حلويات، مشروبات، وأراجيل). احكولي بالعامية أو الفصحى شو جاي ع بالكم أو اسألوني عن أي صنف!`,
+    text: `أهلاً فيكم في ${RESTAURANT_FULL_NAME} · طاولة ${tableCode} ✦\nأنا أبو سليم نادلكم اليوم — بحضرلكم كل شي من قلب مطبخنا وبارنا، بتحبوا أرشّحلكم أطيب أطباقنا ولا جاي ع بالكم إشي معيّن؟`,
     timestamp: new Date().toISOString(),
     quickReplies: DEFAULT_QUICK_REPLIES,
   };
@@ -840,7 +881,7 @@ export function generateBotReply(
     return {
       id: `bot-${Date.now()}`,
       role: "bot",
-      text: `يا مية أهلاً وسهلاً فيكم بـ ${RESTAURANT_FULL_NAME} ✦ الله يعافيكم، تفضلوا احكولي شو بتحبوا تطلبوا اليوم؟`,
+      text: `يا مية أهلاً وسهلاً فيكم بـ ${RESTAURANT_FULL_NAME} ✦ أنا أبو سليم نادلكم اليوم، تفضلوا احكولي شو بتحبوا نجهزلكم؟`,
       timestamp: new Date().toISOString(),
       quickReplies: DEFAULT_QUICK_REPLIES,
     };

@@ -2,9 +2,9 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "قصر البارون Baron Palace | النادل الذكي",
+  title: "قصر البارون Baron Palace | المنيو وطلب الطاولة",
   description:
-    "تجربة ضيافة راقية في قصر البارون Baron Palace — اطلب من طاولتك عبر النادل الذكي وتابع طلبك لحظة بلحظة",
+    "تجربة ضيافة دافئة في قصر البارون Baron Palace — تصفّح الأطباق بالصوَر واطلب من أبو سليم نادلك الخاص مباشرة من طاولتك",
 };
 
 export const viewport: Viewport = {

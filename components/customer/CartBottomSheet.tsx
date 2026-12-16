@@ -89,15 +89,15 @@ export function CartBottomSheet({
             <div className="rounded-[20px] border border-[#b9934c]/60 bg-brand-cream/95 text-brand-dark shadow-soft">
               <EmptyState
                 title="سلة الطلب فارغة حالياً"
-                description="تفضلوا بالتحدث مع النادل الخاص أو تصفّح المنيو لاختيار ما تشتهون."
+                description="تفضلوا بتصفّح المنيو أو سؤال أبو سليم لاختيار ما تشتهون."
                 icon={<ShoppingBag className="h-6 w-6" aria-hidden="true" />}
                 action={
                   <button
                     type="button"
                     onClick={onClose}
-                    className="btn-luxury min-h-[44px] rounded-box px-5 py-2.5 text-sm font-bold"
+                    className="btn-luxury min-h-[48px] rounded-box px-5 py-2.5 text-base font-bold"
                   >
-                    العودة للمحادثة
+                    تصفّح المنيو
                   </button>
                 }
               />

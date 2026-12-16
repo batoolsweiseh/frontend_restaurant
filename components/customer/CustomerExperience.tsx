@@ -2,16 +2,20 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Clock,
   Mic,
   MicOff,
+  Minus,
+  Plus,
+  Search,
   Send,
   ShoppingBag,
-  Sparkles,
+  Trash2,
+  UtensilsCrossed,
   Volume2,
   VolumeX,
   X,
@@ -24,6 +28,7 @@ import {
   getLatestOrderForTable,
   getMenu,
   getOrderById,
+  getTimeBasedSuggestions,
   pickBestVoiceTranscript,
   requestCharcoalService,
   sendChatMessage,
@@ -33,6 +38,7 @@ import {
 import {
   CURRENCY_LABEL,
   RESTAURANT_FULL_NAME,
+  RESTAURANT_NAME,
   RESTAURANT_SUBTITLE,
 } from "@/lib/constants";
 import {
@@ -43,13 +49,12 @@ import {
   OrderItem,
 } from "@/lib/types";
 import {
-  BaronCorners,
-  BaronEmblem,
+  AbuSalimAvatar,
   BaronSectionDivider,
   BrandTitle,
 } from "@/components/ui/BrandTitle";
+import { ItemVisual } from "@/components/ui/ItemVisual";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/StateViews";
-import { CartBottomSheet } from "./CartBottomSheet";
 import { FeedbackCard } from "./FeedbackCard";
 import { MenuItemCard } from "./MenuItemCard";
 import { OrderStatusTracker } from "./OrderStatusTracker";
@@ -57,6 +62,8 @@ import { OrderStatusTracker } from "./OrderStatusTracker";
 interface CustomerExperienceProps {
   tableCode: string;
 }
+
+type ActiveTab = "menu" | "waiter" | "cart" | "orders";
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -114,14 +121,14 @@ const DEFAULT_SUGGESTIONS = [
 ];
 
 const STATUS_LABEL: Record<Order["status"], string> = {
-  new: "تم الاستلام",
+  new: "استلمنا طلبك",
   preparing: "قيد التحضير",
-  ready: "جاهز للتقديم",
+  ready: "جاهز",
 };
 
 function getOrderBadgeText(order: Order): string {
   if (order.approvalStatus === "pending") {
-    return "بانتظار موافقة الكابتن";
+    return "بانتظار الكابتن";
   }
   return STATUS_LABEL[order.status];
 }
@@ -141,23 +148,36 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const [activeTab, setActiveTab] = useState<ActiveTab>("menu");
   const [menu, setMenu] = useState<MenuItem[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState("الكل");
+  const [menuSearch, setMenuSearch] = useState("");
+
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState("");
   const [isBotTyping, setIsBotTyping] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [voiceTip, setVoiceTip] = useState<string | null>(null);
-  const [voiceOutputEnabled, setVoiceOutputEnabled] = useState(true);
+  const [voiceOutputEnabled, setVoiceOutputEnabled] = useState(false);
   const [lastFailedMessage, setLastFailedMessage] = useState<string | null>(
     null
   );
 
+  const [timeContext, setTimeContext] = useState<{
+    periodLabel: string;
+    suggestions: string[];
+    featuredItemId: string;
+  }>({
+    periodLabel: "أطايب قصر البارون اليوم",
+    suggestions: DEFAULT_SUGGESTIONS,
+    featuredItemId: "menu-101",
+  });
+
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [orderNotes, setOrderNotes] = useState("");
-  const [isCartOpen, setIsCartOpen] = useState(false);
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState("الكل");
+  const [cartPopTick, setCartPopTick] = useState(0);
+  const [addedToast, setAddedToast] = useState<string | null>(null);
 
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -167,17 +187,27 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   const [chatFeedbackByTarget, setChatFeedbackByTarget] = useState<
     Record<string, Feedback>
   >({});
-  const [viewMode, setViewMode] = useState<"chat" | "order">("chat");
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const categoryScrollRef = useRef<HTMLDivElement | null>(null);
   const readyNotifiedOrderIdsRef = useRef<Set<string>>(new Set());
   const hasSuggestedDrinkInCartRef = useRef(false);
-  const pendingMenuPairingItemRef = useRef<MenuItem | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const latestInterimVoiceRef = useRef("");
   const voiceSentRef = useRef(false);
+
+  const showAddedFeedback = useCallback((itemName: string) => {
+    setCartPopTick((t) => t + 1);
+    setAddedToast(`✓ أُضيف «${itemName}» إلى سلتك`);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setAddedToast(null);
+    }, 2200);
+  }, []);
 
   const loadInitialData = useCallback(async () => {
     try {
@@ -199,7 +229,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       }
     } catch (err) {
       setLoadError(
-        err instanceof Error ? err.message : "تعذّر تحميل صفحة الطاولة"
+        err instanceof Error ? err.message : "تعذّر تحميل قائمة الطاولة"
       );
     } finally {
       setLoading(false);
@@ -213,6 +243,10 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   }, [loadInitialData]);
 
   useEffect(() => {
+    const hourTimer = window.setTimeout(() => {
+      setTimeContext(getTimeBasedSuggestions(new Date().getHours()));
+    }, 0);
+
     let cancelled = false;
     async function init() {
       try {
@@ -246,6 +280,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
     }
     void init();
     return () => {
+      window.clearTimeout(hourTimer);
       cancelled = true;
     };
   }, [tableCode]);
@@ -275,7 +310,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
               {
                 id: `bot-ready-${refreshedOrder.id}`,
                 role: "bot",
-                text: `صحتين وهناء! طلبكم #${refreshedOrder.orderNumber} صار جاهز للتقديم وفي طريقه لطاولتكم ✦\nمنستنّى تقييمكم للأكل والخدمة — كيف كانت تجربتكم معنا؟ ⭐`,
+                text: `صحتين وعافية! طلبكم #${refreshedOrder.orderNumber} صار جاهز وفي طريقه لطاولتكم ✦\nسعدنا جداً بخدمتكم — خبرونا رأيكم وتقييمكم للأكل والضيافة ⭐`,
                 timestamp: new Date().toISOString(),
                 requestFeedbackForOrderId: refreshedOrder.id,
               },
@@ -302,8 +337,10 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   }, [syncLatestState]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, isBotTyping]);
+    if (activeTab === "waiter") {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages, isBotTyping, activeTab]);
 
   const menuById = useMemo(() => {
     const map = new Map<string, MenuItem>();
@@ -313,15 +350,56 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
     return map;
   }, [menu]);
 
+  const featuredTodayItem = useMemo(() => {
+    const found = menuById.get(timeContext.featuredItemId);
+    if (found && found.available) return found;
+    return menuById.get("menu-39") ?? menu.find((m) => m.available) ?? null;
+  }, [menuById, menu, timeContext.featuredItemId]);
+
+  const popularPhotoDishes = useMemo(() => {
+    const entries: { id: string; tag: string; fallbackImg: string }[] = [
+      { id: "menu-39", tag: "الأكثر طلباً", fallbackImg: "/brand/dish-fajita.jpg" },
+      { id: "menu-150", tag: "مشاوي طازجة", fallbackImg: "/brand/dish-grill.jpg" },
+      { id: "menu-101", tag: "طبق الشيف", fallbackImg: "/brand/dish-baron.jpg" },
+      { id: "menu-1", tag: "فطور الصباح", fallbackImg: "/brand/dish-breakfast.jpg" },
+      { id: "menu-223", tag: "مشروب منعش", fallbackImg: "/brand/dish-drinks.jpg" },
+    ];
+    return entries
+      .filter((entry) => entry.id !== featuredTodayItem?.id)
+      .map((entry) => {
+        const found = menuById.get(entry.id);
+        if (!found || !found.available) return null;
+        return {
+          item: found,
+          tag: entry.tag,
+          photo: found.image.startsWith("/") ? found.image : entry.fallbackImg,
+        };
+      })
+      .filter((x): x is { item: MenuItem; tag: string; photo: string } => Boolean(x));
+  }, [menuById, featuredTodayItem?.id]);
+
   const categories = useMemo(() => {
     const unique = Array.from(new Set(menu.map((m) => m.category)));
     return ["الكل", ...unique];
   }, [menu]);
 
   const filteredMenu = useMemo(() => {
-    if (selectedCategory === "الكل") return menu;
-    return menu.filter((m) => m.category === selectedCategory);
-  }, [menu, selectedCategory]);
+    const search = menuSearch.trim().toLowerCase();
+    return menu.filter((m) => {
+      if (!search && selectedCategory !== "الكل" && m.category !== selectedCategory) {
+        return false;
+      }
+      if (search) {
+        return (
+          m.name.toLowerCase().includes(search) ||
+          (m.nameEn?.toLowerCase().includes(search) ?? false) ||
+          m.description.toLowerCase().includes(search) ||
+          m.category.toLowerCase().includes(search)
+        );
+      }
+      return true;
+    });
+  }, [menu, selectedCategory, menuSearch]);
 
   const groupedFilteredMenu = useMemo(() => {
     const groups: { category: string; items: MenuItem[] }[] = [];
@@ -337,35 +415,6 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
     }
     return groups;
   }, [filteredMenu]);
-
-  const menuBackdropImage = useMemo(() => {
-    if (
-      selectedCategory.includes("مشروبات") ||
-      selectedCategory.includes("عصائر") ||
-      selectedCategory.includes("موهيتو") ||
-      selectedCategory.includes("ميلك شيك") ||
-      selectedCategory.includes("ماتشا") ||
-      selectedCategory.includes("آيس") ||
-      selectedCategory.includes("فرابيه") ||
-      selectedCategory.includes("كوكتيل") ||
-      selectedCategory.includes("أراجيل") ||
-      selectedCategory.includes("أرجيلة") ||
-      selectedCategory === "Velvet Magic" ||
-      selectedCategory === "Healthy Drinks"
-    ) {
-      return "/brand/bg-terrace.jpg";
-    }
-    if (
-      selectedCategory.includes("سلطات") ||
-      selectedCategory.includes("مكس جريل") ||
-      selectedCategory.includes("لحوم") ||
-      selectedCategory.includes("رئيسية") ||
-      selectedCategory.includes("الأسماك")
-    ) {
-      return "/brand/bg-courtyard.jpg";
-    }
-    return "/brand/bg-hall.jpg";
-  }, [selectedCategory]);
 
   const cartCount = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
@@ -430,41 +479,43 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
     }
   }
 
-  function closeMenuModal() {
-    setIsMenuOpen(false);
-    const pendingItem = pendingMenuPairingItemRef.current;
-    if (
-      pendingItem &&
-      !hasSuggestedDrinkInCartRef.current &&
-      !cart.some((c) => c.station === "bar")
-    ) {
-      pendingMenuPairingItemRef.current = null;
-      hasSuggestedDrinkInCartRef.current = true;
-      void triggerDrinkPairing(pendingItem, cart);
-    }
-  }
-
   function handleAddToCart(item: MenuItem) {
     setOrderError(null);
     const nextCart = mergeCartItems(cart, [{ item, quantity: 1 }]);
     setCart(nextCart);
+    showAddedFeedback(item.name);
 
     if (item.station === "bar") {
-      pendingMenuPairingItemRef.current = null;
       return;
     }
 
     if (
+      activeTab === "waiter" &&
       !hasSuggestedDrinkInCartRef.current &&
       !nextCart.some((c) => c.station === "bar")
     ) {
-      if (isMenuOpen) {
-        pendingMenuPairingItemRef.current = item;
-      } else {
-        hasSuggestedDrinkInCartRef.current = true;
-        void triggerDrinkPairing(item, nextCart);
-      }
+      hasSuggestedDrinkInCartRef.current = true;
+      void triggerDrinkPairing(item, nextCart);
     }
+  }
+
+  function handleDecreaseFromMenuCard(item: MenuItem) {
+    setCart((prev) => {
+      const revIdx = [...prev]
+        .reverse()
+        .findIndex((c) => c.menuItemId === item.id);
+      if (revIdx < 0) return prev;
+      const targetIdx = prev.length - 1 - revIdx;
+      const next = prev
+        .map((c, idx) =>
+          idx === targetIdx ? { ...c, quantity: c.quantity - 1 } : c
+        )
+        .filter((c) => c.quantity > 0);
+      if (next.length === 0) {
+        hasSuggestedDrinkInCartRef.current = false;
+      }
+      return next;
+    });
   }
 
   function handleUpdateQuantity(index: number, delta: number) {
@@ -476,7 +527,6 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
         .filter((item) => item.quantity > 0);
       if (next.length === 0) {
         hasSuggestedDrinkInCartRef.current = false;
-        pendingMenuPairingItemRef.current = null;
       }
       return next;
     });
@@ -493,7 +543,6 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       const next = prev.filter((_, idx) => idx !== index);
       if (next.length === 0) {
         hasSuggestedDrinkInCartRef.current = false;
-        pendingMenuPairingItemRef.current = null;
       }
       return next;
     });
@@ -513,11 +562,9 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       setOrderFeedback(null);
       setCart([]);
       hasSuggestedDrinkInCartRef.current = false;
-      pendingMenuPairingItemRef.current = null;
       setOrderNotes("");
-      setIsCartOpen(false);
-      setViewMode("chat");
-      const orderConfirmationText = `تم إرسال طلبكم رقم #${created.orderNumber} لطاولة ${tableCode} إلى الكابتن للموافقة ✓\nلن يصل الطلب للمطبخ أو البار أو الأرجيلة إلا بعد موافقة الكابتن`;
+      setActiveTab("orders");
+      const orderConfirmationText = `شكراً لاختياركم ${RESTAURANT_NAME} ✦\nأرسلت طلبكم رقم #${created.orderNumber} لطاولة ${tableCode} للكابتن، وبمجرد اعتماده رح تشوفوا المراحل خطوة بخطوة: استلمنا طلبك ← قيد التحضير ← جاهز.`;
       setMessages((prev) => [
         ...prev,
         {
@@ -590,7 +637,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
 
     if (typeof window === "undefined" || !window.isSecureContext) {
       focusKeyboardMicWithTip(
-        "المايك المباشر يعمل على رابط HTTPS — تقدر الآن تضغط رمز المايك 🎙️ الموجود في كيبورد جوالك بالأسفل للتحدث بالعربي!"
+        "المايك المباشر يعمل على رابط HTTPS — تقدر الآن تضغط رمز المايك 🎙️ في كيبورد جوالك بالأسفل للتحدث بالعربي!"
       );
       return;
     }
@@ -654,7 +701,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
             );
           } else if (event.error === "network") {
             focusKeyboardMicWithTip(
-              "خدمة الصوت الشبكية مشغولة مؤقتاً — يمكنك استخدام المايك 🎙️ في كيبورد الجوال أو الكتابة."
+              "خدمة الصوت مشغولة مؤقتاً — يمكنك استخدام المايك 🎙️ في كيبورد الجوال أو الكتابة."
             );
           } else if (event.error === "audio-capture") {
             setVoiceTip("تعذّر فتح المايكروفون — تأكد أنه غير مستخدم بتطبيق آخر.");
@@ -724,6 +771,9 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   useEffect(() => {
     return () => {
       recognitionRef.current?.abort();
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
@@ -738,6 +788,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
     const trimmed = textToSend.trim();
     if (!trimmed || isBotTyping) return;
 
+    setActiveTab("waiter");
     setChatError(null);
     setVoiceTip(null);
     setLastFailedMessage(null);
@@ -781,6 +832,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       if (actionsPayload.length > 0) {
         setOrderError(null);
         setCart(updatedCart);
+        showAddedFeedback(actionsPayload[0].item.name);
         if (reply.suggestedItems?.some((s) => s.itemType === "مشروبات")) {
           hasSuggestedDrinkInCartRef.current = true;
         }
@@ -810,7 +862,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       if (reply.confirmOrderIntent) {
         if (updatedCart.length === 0) {
           const emptyCartText =
-            "سلتكم لا تزال فارغة — تفضلوا باختيار طبقكم المفضل أولاً (مثلاً: فاهيتا أو ليمون ونعنع) ✦";
+            "سلتكم لا تزال فارغة — تفضلوا باختيار طبقكم المفضل من المنيو أو بالضغط على الأصناف تحت ✦";
           setMessages((prev) => [
             ...prev,
             {
@@ -818,7 +870,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
               role: "bot",
               text: emptyCartText,
               timestamp: new Date().toISOString(),
-              quickReplies: DEFAULT_SUGGESTIONS,
+              quickReplies: timeContext.suggestions,
             },
           ]);
           speakText(emptyCartText);
@@ -831,7 +883,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       }
     } catch (err) {
       setChatError(
-        err instanceof Error ? err.message : "تعذّر الوصول للنادل الذكي الآن"
+        err instanceof Error ? err.message : "تعذّر التواصل مع أبو سليم الآن"
       );
       setLastFailedMessage(trimmed);
     } finally {
@@ -840,17 +892,20 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   }
 
   const latestQuickReplies = useMemo(() => {
+    if (messages.length <= 1) {
+      return timeContext.suggestions;
+    }
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].role === "bot" && messages[i].quickReplies?.length) {
         return messages[i].quickReplies!;
       }
     }
-    return DEFAULT_SUGGESTIONS;
-  }, [messages]);
+    return timeContext.suggestions;
+  }, [messages, timeContext.suggestions]);
 
   if (loading) {
     return (
-      <div className="mx-auto flex min-h-[100dvh] w-full max-w-md items-center justify-center p-4">
+      <div className="mx-auto flex min-h-[100dvh] w-full max-w-md items-center justify-center bg-brand-cream p-4">
         <LoadingState message={`أهلاً بكم في ${RESTAURANT_FULL_NAME}...`} />
       </div>
     );
@@ -858,7 +913,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
 
   if (loadError) {
     return (
-      <div className="mx-auto flex min-h-[100dvh] w-full max-w-md items-center justify-center p-4">
+      <div className="mx-auto flex min-h-[100dvh] w-full max-w-md items-center justify-center bg-brand-cream p-4">
         <ErrorState
           title="تعذّر فتح قائمة الطاولة"
           description={loadError}
@@ -869,667 +924,1014 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   }
 
   return (
-    <div className="relative min-h-[100dvh] bg-[#14100b] sm:flex sm:items-center sm:justify-center sm:px-4 sm:py-5">
-      {/* Clean Text-Free Baron Palace Lounge Backdrop on Desktop */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 hidden bg-cover bg-center opacity-40 sm:block"
-        style={{ backgroundImage: "url('/brand/bg-hall.jpg')" }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 hidden bg-gradient-to-b from-[#17120c]/75 via-[#130f0a]/80 to-[#0e0b08]/90 sm:block"
-      />
-
-      {/* Unified Royal Espresso-Gold & Silk-Ivory Concierge Frame */}
-      <div className="fixed inset-0 z-10 flex w-full flex-col overflow-hidden bg-[#faf6ee] sm:relative sm:h-[88dvh] sm:min-h-[640px] sm:max-w-[460px] sm:rounded-[30px] sm:border-2 sm:border-[#c8a055]/75 sm:shadow-[0_28px_80px_rgba(0,0,0,0.55)]">
-        {/* Royal Espresso & Champagne-Gold Header */}
-        <header className="relative z-10 shrink-0 border-b border-[#c8a055]/55 bg-gradient-to-l from-[#1c1610] via-[#17120c] to-[#120e09] px-3 pb-3 pt-3 text-[#faf3e6] shadow-[0_8px_24px_rgba(14,10,6,0.28)] sm:px-4 sm:pb-3.5 sm:pt-3.5">
-          <div className="flex items-center justify-between gap-1.5">
+    <div className="relative min-h-[100dvh] bg-[#f7f2e7] sm:flex sm:items-center sm:justify-center sm:px-4 sm:py-4">
+      {/* Soft Warm Cream Restaurant Shell */}
+      <div className="fixed inset-0 z-10 flex w-full flex-col overflow-hidden bg-brand-cream sm:relative sm:h-[90dvh] sm:min-h-[660px] sm:max-w-[480px] sm:rounded-[28px] sm:border sm:border-[#dfd3ba] sm:shadow-[0_22px_55px_rgba(90,70,35,0.12)]">
+        {/* Light Warm Header (No heavy dark blocks) */}
+        <header className="relative z-20 shrink-0 border-b border-[#e8dfc8] bg-brand-surface px-4 py-3 text-brand-dark">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => setViewMode("chat")}
-              className="min-w-0 text-right transition hover:opacity-90"
+              onClick={() => setActiveTab("menu")}
+              className="min-w-0 text-right transition hover:opacity-85"
             >
-              <BrandTitle compact dark />
-              <p className="mt-0.5 hidden text-[11px] text-[#d5c6a8] sm:block">
-                {RESTAURANT_SUBTITLE}
-              </p>
+              <BrandTitle compact />
             </button>
 
-            <div className="flex shrink-0 items-center gap-1.5">
-              <span className="rounded-pill border border-[#c8a055]/65 bg-[#2a2117] px-2.5 py-1.5 text-xs font-bold text-[#f2d48e] sm:px-3">
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="rounded-pill border border-[#d9c7a1] bg-brand-gold-soft px-3 py-1.5 text-sm font-bold text-brand-dark">
                 طاولة {tableCode}
               </span>
 
               <button
                 type="button"
-                data-active={isMenuOpen}
-                onClick={() => setIsMenuOpen(true)}
-                aria-label="عرض المنيو"
-                className="btn-luxury inline-flex min-h-[44px] items-center gap-1.5 rounded-[14px] px-2.5 py-2 text-xs font-bold sm:px-3"
+                onClick={() => setActiveTab("waiter")}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-pill border border-[#dfd3ba] bg-[#fdf9ef] pl-3 pr-1.5 py-1 text-xs font-bold text-brand-dark transition hover:border-[#b9934c]"
+                aria-label="التحدث مع نادلكم أبو سليم"
               >
-                <BookOpen className="h-4 w-4" aria-hidden="true" />
-                <span>المنيو</span>
-              </button>
-
-              <button
-                type="button"
-                data-active={isCartOpen}
-                onClick={() => setIsCartOpen(true)}
-                aria-label={`فتح السلة (${cartCount} أصناف)`}
-                className="btn-luxury relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-[14px] px-3 py-2 text-xs font-bold"
-              >
-                <ShoppingBag className="h-4 w-4" aria-hidden="true" />
-                {cartCount > 0 ? (
+                <AbuSalimAvatar className="h-8 w-8" />
+                <span className="flex items-center gap-1.5">
+                  <span>أبو سليم</span>
                   <span
-                    className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold ${
-                      isCartOpen
-                        ? "bg-white text-brand-dark"
-                        : "bg-brand-dark text-white"
-                    }`}
-                  >
-                    {cartCount}
-                  </span>
-                ) : null}
+                    className="inline-block h-2 w-2 rounded-full bg-emerald-500"
+                    title="متاح الآن لخدمتكم"
+                  />
+                </span>
               </button>
             </div>
           </div>
 
-          {activeOrder && viewMode === "chat" ? (
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setViewMode("order")}
-                className="flex min-h-[42px] flex-1 items-center justify-between rounded-[14px] border border-[#c8a055]/60 bg-[#261e15]/95 px-3.5 py-2 text-xs font-bold text-[#f7e7c0] transition hover:bg-[#31261a]"
-              >
-                <span className="flex items-center gap-1.5">
-                  <Clock className="h-4 w-4 text-[#e6c378]" aria-hidden="true" />
-                  طلبكم #{activeOrder.orderNumber} · {getOrderBadgeText(activeOrder)}
-                </span>
-                <span className="text-[#e6c378] underline">متابعة الحالة ←</span>
-              </button>
-              {activeOrder.items.some((item) => item.station === "shisha") ? (
-                <button
-                  type="button"
-                  disabled={isBotTyping}
-                  onClick={() => void handleSendText("فحم للأرجيلة")}
-                  className="btn-luxury inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-[14px] px-3 py-2 text-xs font-bold"
-                >
-                  <span>🔥 طلب فحم</span>
-                </button>
-              ) : null}
-            </div>
+          {/* Live Order Ribbon (When an order is in progress) */}
+          {activeOrder && activeTab !== "orders" ? (
+            <button
+              type="button"
+              onClick={() => setActiveTab("orders")}
+              className="mt-2.5 flex min-h-[44px] w-full items-center justify-between rounded-[14px] border border-[#c8a055]/50 bg-brand-gold-soft/80 px-3.5 py-2 text-sm font-bold text-brand-dark transition hover:bg-brand-gold-soft"
+            >
+              <span className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-[#8c6823]" aria-hidden="true" />
+                طلبكم #{activeOrder.orderNumber} · {getOrderBadgeText(activeOrder)}
+              </span>
+              <span className="text-xs underline">تتبع الطلب ←</span>
+            </button>
           ) : null}
         </header>
 
-        {/* Main Body: Soft Silk-Ivory & Champagne Palace Canvas */}
-        <div className="relative min-h-0 flex-1 overflow-hidden bg-gradient-to-b from-[#fcf9f3] via-[#f8f2e6] to-[#f1e7d5]">
+        {/* Gentle Add-to-Cart Toast */}
+        {addedToast ? (
           <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.06]"
-            style={{ backgroundImage: "url('/brand/bg-courtyard.jpg')" }}
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(200,160,85,0.12),transparent_48%),radial-gradient(circle_at_bottom_left,rgba(185,147,76,0.10),transparent_45%)]"
-          />
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none fixed left-1/2 top-20 z-50 -translate-x-1/2 whitespace-nowrap rounded-pill border border-[#b9934c] bg-brand-dark px-4 py-2 text-sm font-bold text-white shadow-soft"
+          >
+            {addedToast}
+          </div>
+        ) : null}
 
-          {viewMode === "order" && activeOrder ? (
-            <main className="relative z-10 h-full overflow-y-auto px-4 py-5">
-              <OrderStatusTracker
-                order={activeOrder}
-                feedback={orderFeedback}
-                onFeedbackSubmitted={(fb) => setOrderFeedback(fb)}
-                onBackToChat={() => setViewMode("chat")}
-              />
-            </main>
-          ) : (
-            <main className="relative z-10 h-full space-y-3.5 overflow-y-auto px-3.5 py-4 sm:px-4">
-              {/* Compact Luxury Welcome Strip */}
-              <section
-                aria-label="ترحيب قصر البارون"
-                className="relative overflow-hidden rounded-[20px] border border-[#c8a055]/50 bg-white/90 px-4 py-3 shadow-[0_6px_22px_rgba(120,90,40,0.08)] backdrop-blur-sm"
-              >
-                <BaronCorners gold />
-                <div className="relative z-10 flex items-center gap-3">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/brand/baron-crest.jpg"
-                    alt="شعار قصر البارون"
-                    className="h-12 w-12 shrink-0 rounded-[12px] border border-[#c8a055]/75 object-cover shadow-sm"
-                  />
-                  <div className="min-w-0 flex-1 text-right">
-                    <div className="flex flex-wrap items-center justify-between gap-1">
-                      <p className="luxury-italic text-sm font-bold text-brand-dark">
-                        {RESTAURANT_FULL_NAME}
-                      </p>
-                      <span className="inline-flex items-center gap-1 rounded-pill bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                        متصل
+        {/* Main Creamy Scrollable Body */}
+        <div className="relative min-h-0 flex-1 overflow-hidden bg-gradient-to-b from-[#faf7f0] to-[#f4ecdc]">
+          {/* TAB 1: MENU (FOOD IS THE HERO!) */}
+          {activeTab === "menu" ? (
+            <main className="h-full space-y-5 overflow-y-auto px-4 py-4 pb-8">
+              {/* Hero Dish Spotlight ("اقتراح اليوم" with real food photo) */}
+              {featuredTodayItem ? (
+                <section
+                  aria-label="اقتراح اليوم"
+                  className="overflow-hidden rounded-[22px] border border-[#dfd2b8] bg-white shadow-[0_10px_28px_rgba(90,70,35,0.08)]"
+                >
+                  <div className="relative h-48 w-full overflow-hidden">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={
+                        featuredTodayItem.image.startsWith("/")
+                          ? featuredTodayItem.image
+                          : "/brand/dish-baron.jpg"
+                      }
+                      alt={featuredTodayItem.name}
+                      className="h-full w-full object-cover"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent"
+                    />
+                    <span className="absolute right-3 top-3 rounded-pill bg-brand-cream/95 px-3 py-1 text-xs font-bold text-brand-dark shadow-sm">
+                      ✦ {timeContext.periodLabel}
+                    </span>
+                    <div className="absolute bottom-3 right-3.5 left-3.5 flex items-end justify-between gap-2 text-white">
+                      <div>
+                        <p className="text-xs font-medium text-[#f5dfb0]">
+                          اقتراح الشيف لكم اليوم
+                        </p>
+                        <h2 className="text-xl font-bold leading-tight">
+                          {featuredTodayItem.name}
+                        </h2>
+                      </div>
+                      <span className="shrink-0 rounded-pill bg-white px-3.5 py-1 text-sm font-bold text-brand-dark shadow-sm">
+                        {featuredTodayItem.price} {CURRENCY_LABEL}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs font-medium text-brand-sage">
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                    <p className="min-w-[180px] flex-1 text-sm leading-relaxed text-brand-sage">
+                      {featuredTodayItem.description}
+                    </p>
+                    {getItemQtyInCart(featuredTodayItem.id) > 0 ? (
+                      <div className="flex items-center gap-1.5 rounded-[14px] border border-[#b9934c]/55 bg-brand-cream p-1">
+                        <button
+                          type="button"
+                          onClick={() => handleDecreaseFromMenuCard(featuredTodayItem)}
+                          aria-label={`إنقاص كمية ${featuredTodayItem.name}`}
+                          className="btn-luxury inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px]"
+                        >
+                          <Minus className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        <span className="min-w-[28px] text-center text-base font-bold text-brand-dark">
+                          {getItemQtyInCart(featuredTodayItem.id)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleAddToCart(featuredTodayItem)}
+                          aria-label={`زيادة كمية ${featuredTodayItem.name}`}
+                          className="btn-luxury inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px]"
+                        >
+                          <Plus className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleAddToCart(featuredTodayItem)}
+                        className="btn-luxury inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[14px] px-5 py-2.5 text-sm font-bold"
+                      >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        <span>أضف للسلة</span>
+                      </button>
+                    )}
+                  </div>
+                </section>
+              ) : null}
+
+              {/* Horizontal Photo Strip: "الأكثر طلباً" */}
+              {popularPhotoDishes.length > 0 ? (
+                <section aria-label="الأكثر طلباً">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <h2 className="text-lg font-bold text-brand-dark">
+                      الأكثر طلباً في {RESTAURANT_NAME}
+                    </h2>
+                    <span className="text-xs font-bold text-brand-sage">
+                      اسحب يميناً ويساراً
+                    </span>
+                  </div>
+
+                  <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
+                    {popularPhotoDishes.map(({ item, tag, photo }) => {
+                      const qty = getItemQtyInCart(item.id);
+                      return (
+                        <article
+                          key={item.id}
+                          className="flex w-[196px] shrink-0 flex-col overflow-hidden rounded-[20px] border border-[#e3d7be] bg-white shadow-[0_6px_18px_rgba(90,70,35,0.06)]"
+                        >
+                          <div className="relative h-28 w-full overflow-hidden">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={photo}
+                              alt={item.name}
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute right-2.5 top-2.5 rounded-pill bg-white/95 px-2.5 py-0.5 text-[11px] font-bold text-brand-dark shadow-sm">
+                              {tag}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-1 flex-col justify-between p-3">
+                            <div>
+                              <h3 className="text-base font-bold leading-snug text-brand-dark">
+                                {item.name}
+                              </h3>
+                              <p className="mt-1 text-sm font-bold text-[#8c6823]">
+                                {item.price} {CURRENCY_LABEL}
+                              </p>
+                            </div>
+
+                            {qty > 0 ? (
+                              <div className="mt-3 flex items-center justify-between rounded-[12px] border border-[#b9934c]/55 bg-brand-cream p-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDecreaseFromMenuCard(item)}
+                                  aria-label={`إنقاص كمية ${item.name}`}
+                                  className="btn-luxury inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px]"
+                                >
+                                  <Minus className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                                <span className="text-base font-bold text-brand-dark">
+                                  {qty}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddToCart(item)}
+                                  aria-label={`زيادة كمية ${item.name}`}
+                                  className="btn-luxury inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px]"
+                                >
+                                  <Plus className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleAddToCart(item)}
+                                className="btn-luxury mt-3 inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-[12px] px-3 py-2 text-sm font-bold"
+                              >
+                                <Plus className="h-4 w-4" aria-hidden="true" />
+                                <span>أضف للسلة</span>
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              ) : null}
+
+              {/* Warm Abu Salim Personal Host Card */}
+              <section
+                aria-label="أبو سليم نادلكم اليوم"
+                className="flex items-center justify-between gap-3 rounded-[20px] border border-[#e3d7be] bg-white p-3.5 shadow-card"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <AbuSalimAvatar className="h-12 w-12" />
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 text-sm font-bold text-brand-dark">
+                      <span>أهلاً فيكم، أنا أبو سليم نادلكم اليوم</span>
+                      <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
+                    </p>
+                    <p className="mt-0.5 text-xs text-brand-sage">
+                      محتارين شو تطلبوا؟ اسألوني أو خبروني عن ذوقكم
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("waiter")}
+                  className="btn-luxury min-h-[48px] shrink-0 rounded-[14px] px-3.5 py-2 text-xs font-bold"
+                >
+                  اسأل أبو سليم
+                </button>
+              </section>
+
+              {/* Full Browsable Tap-to-Order Menu */}
+              <section aria-label="قائمة الطعام الكاملة" className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-bold text-brand-dark">
+                    قائمة الطعام كاملة
+                  </h2>
+                  <span className="text-xs font-bold text-brand-sage">
+                    {filteredMenu.length} صنف
+                  </span>
+                </div>
+
+                {/* Search Input */}
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-sage"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={menuSearch}
+                    onChange={(e) => setMenuSearch(e.target.value)}
+                    placeholder="ابحث عن أي طبق، مشروب، أو حلى..."
+                    className="min-h-[48px] w-full rounded-[16px] border border-[#dfd3ba] bg-white pl-4 pr-10 text-base text-brand-dark placeholder:text-brand-sage focus:border-brand-dark focus:outline-none"
+                  />
+                </div>
+
+                {/* Category Horizontal Scroll Pills */}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="تمرير التصنيفات لليمين"
+                    onClick={() =>
+                      categoryScrollRef.current?.scrollBy({
+                        left: 160,
+                        behavior: "smooth",
+                      })
+                    }
+                    className="btn-luxury hidden min-h-[44px] min-w-[40px] shrink-0 items-center justify-center rounded-full sm:inline-flex"
+                  >
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+
+                  <div
+                    ref={categoryScrollRef}
+                    onWheel={(e) => {
+                      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                        e.currentTarget.scrollLeft += e.deltaY;
+                      }
+                    }}
+                    className="no-scrollbar flex flex-1 flex-nowrap items-center gap-2 overflow-x-auto scroll-smooth py-0.5"
+                  >
+                    {categories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        data-active={selectedCategory === cat && !menuSearch}
+                        onClick={() => {
+                          setMenuSearch("");
+                          setSelectedCategory(cat);
+                        }}
+                        className="btn-luxury min-h-[48px] shrink-0 whitespace-nowrap rounded-pill px-4 py-2 text-sm font-bold"
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-label="تمرير التصنيفات لليسار"
+                    onClick={() =>
+                      categoryScrollRef.current?.scrollBy({
+                        left: -160,
+                        behavior: "smooth",
+                      })
+                    }
+                    className="btn-luxury hidden min-h-[44px] min-w-[40px] shrink-0 items-center justify-center rounded-full sm:inline-flex"
+                  >
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {/* Dish Cards */}
+                {groupedFilteredMenu.length === 0 ? (
+                  <EmptyState
+                    title="لم نجد صنفاً بهذا الاسم"
+                    description="جرّب كلمة أخرى أو اسأل أبو سليم ليساعدك."
+                    action={
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuSearch("");
+                          setSelectedCategory("الكل");
+                        }}
+                        className="btn-luxury min-h-[48px] rounded-[14px] px-5 py-2.5 text-sm font-bold"
+                      >
+                        عرض كل الأصناف
+                      </button>
+                    }
+                  />
+                ) : (
+                  <div className="space-y-5">
+                    {groupedFilteredMenu.map((group) => (
+                      <section key={group.category} aria-label={group.category}>
+                        <BaronSectionDivider title={group.category} />
+                        <div className="mt-2 space-y-3">
+                          {group.items.map((item) => (
+                            <MenuItemCard
+                              key={item.id}
+                              item={item}
+                              onAdd={handleAddToCart}
+                              onDecrease={handleDecreaseFromMenuCard}
+                              quantityInCart={getItemQtyInCart(item.id)}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </main>
+          ) : null}
+
+          {/* TAB 2: WAITER ABU SALIM (CONVERSATION + TAP-TO-ADD CARDS) */}
+          {activeTab === "waiter" ? (
+            <div className="flex h-full flex-col">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#e8dfc8] bg-white/80 px-4 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  <AbuSalimAvatar className="h-10 w-10" />
+                  <div>
+                    <p className="flex items-center gap-1.5 text-sm font-bold text-brand-dark">
+                      <span>أبو سليم · نادلكم الخاص</span>
+                      <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
+                    </p>
+                    <p className="text-xs text-brand-sage">
                       {RESTAURANT_SUBTITLE} · طاولة {tableCode}
                     </p>
                   </div>
                 </div>
-              </section>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("menu")}
+                  className="btn-luxury min-h-[44px] rounded-[12px] px-3 py-1.5 text-xs font-bold"
+                >
+                  تصفّح المنيو
+                </button>
+              </div>
 
-              <div
-                role="log"
-                aria-live="polite"
-                aria-label="محادثة النادل الذكي"
-                className="space-y-3.5 pb-2"
-              >
-                {messages.map((msg) => {
-                  const isUser = msg.role === "user";
-                  return (
-                    <div
-                      key={msg.id}
-                      className={`chat-msg-enter flex flex-col ${
-                        isUser ? "items-start" : "items-end"
-                      }`}
-                    >
+              <main className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+                <div
+                  role="log"
+                  aria-live="polite"
+                  aria-label="محادثة أبو سليم"
+                  className="space-y-4 pb-2"
+                >
+                  {messages.map((msg) => {
+                    const isUser = msg.role === "user";
+                    return (
                       <div
-                        className={`max-w-[90%] px-4 py-3.5 text-sm leading-[1.8] text-brand-dark ${
-                          isUser
-                            ? "rounded-[20px] rounded-tr-[6px] border border-[#c8a055]/65 bg-gradient-to-br from-[#f2e4c8] to-[#e7d4b0] shadow-[0_6px_18px_rgba(140,104,45,0.12)]"
-                            : "rounded-[20px] rounded-tl-[6px] border border-[#dfd2b8] bg-white/95 shadow-[0_6px_20px_rgba(20,16,10,0.06)]"
+                        key={msg.id}
+                        className={`chat-msg-enter flex flex-col ${
+                          isUser ? "items-start" : "items-end"
                         }`}
                       >
-                        <div className="mb-1.5 flex items-center justify-between gap-3">
-                          <span className="flex items-center gap-1.5 text-[11px] font-bold text-[#7c5e25]">
-                            {isUser ? (
-                              <>
-                                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#1a140e] text-[9px] text-[#f2d48e]">
-                                  {tableCode}
-                                </span>
+                        <div
+                          className={`max-w-[92%] px-4 py-3.5 text-brand-dark ${
+                            isUser
+                              ? "rounded-[20px] rounded-tr-[6px] border border-[#d6c298] bg-[#f4e8cf] shadow-sm"
+                              : "rounded-[20px] rounded-tl-[6px] border border-[#e3d7be] bg-white shadow-card"
+                          }`}
+                        >
+                          <div className="mb-1.5 flex items-center justify-between gap-3">
+                            <span className="flex items-center gap-2 text-xs font-bold text-[#7c5e25]">
+                              {isUser ? (
                                 <span>طاولة {tableCode}</span>
-                              </>
-                            ) : (
-                              <>
-                                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#c8a055]/65 bg-[#faf1dd]">
-                                  <Sparkles
-                                    className="h-3 w-3 text-[#9a752e]"
+                              ) : (
+                                <>
+                                  <AbuSalimAvatar className="h-6 w-6" />
+                                  <span>أبو سليم · قصر البارون</span>
+                                </>
+                              )}
+                            </span>
+                            <span className="text-[11px] font-medium text-brand-sage">
+                              {formatMessageTime(msg.timestamp)}
+                            </span>
+                          </div>
+
+                          <p className="whitespace-pre-line text-[15px] leading-[1.85] text-brand-dark">
+                            {msg.text}
+                          </p>
+
+                          {msg.cartActions && msg.cartActions.length > 0 ? (
+                            <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-[#e8dfc8] pt-2.5">
+                              {msg.cartActions.map((act, idx) => (
+                                <span
+                                  key={`${act.item.id}-${idx}`}
+                                  className="inline-flex items-center gap-1.5 rounded-pill border border-[#c8a055]/55 bg-brand-gold-soft px-3 py-1 text-xs font-bold text-brand-dark"
+                                >
+                                  <Check
+                                    className="h-3.5 w-3.5 text-emerald-700"
                                     aria-hidden="true"
                                   />
+                                  أُضيف للسلة: {act.item.name}
+                                  {act.notes ? ` (${act.notes})` : ""}
                                 </span>
-                                <span>النادل الخاص · قصر البارون</span>
-                              </>
-                            )}
-                          </span>
-                          <span className="text-[10px] font-medium text-brand-sage/80">
-                            {formatMessageTime(msg.timestamp)}
-                          </span>
+                              ))}
+                            </div>
+                          ) : null}
+
+                          {msg.serviceTag ? (
+                            <div className="mt-2.5 rounded-[12px] border border-[#c8a055]/50 bg-brand-gold-soft px-3 py-2 text-xs font-bold text-brand-dark">
+                              ✓ {msg.serviceTag}
+                            </div>
+                          ) : null}
+
+                          {msg.orderId && activeOrder?.id === msg.orderId ? (
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab("orders")}
+                              className="btn-luxury mt-3 flex min-h-[48px] w-full items-center justify-between rounded-[14px] px-4 py-2 text-sm font-bold"
+                            >
+                              <span>
+                                حالة الطلب الآن: {getOrderBadgeText(activeOrder)}
+                              </span>
+                              <span className="underline">تتبع الطلب ←</span>
+                            </button>
+                          ) : null}
                         </div>
 
-                        <p className="whitespace-pre-line text-[13.5px] leading-[1.85] text-brand-dark sm:text-sm">
-                          {msg.text}
-                        </p>
+                        {msg.requestFeedbackForOrderId ? (
+                          <div className="mt-2.5 w-full">
+                            <FeedbackCard
+                              orderId={msg.requestFeedbackForOrderId}
+                              tableCode={tableCode}
+                              existingFeedback={
+                                activeOrder?.id === msg.requestFeedbackForOrderId
+                                  ? orderFeedback
+                                  : chatFeedbackByTarget[
+                                      msg.requestFeedbackForOrderId
+                                    ] ?? null
+                              }
+                              onSubmitted={(fb) => {
+                                if (
+                                  activeOrder?.id ===
+                                  msg.requestFeedbackForOrderId
+                                ) {
+                                  setOrderFeedback(fb);
+                                } else if (msg.requestFeedbackForOrderId) {
+                                  const targetKey = msg.requestFeedbackForOrderId;
+                                  setChatFeedbackByTarget((prev) => ({
+                                    ...prev,
+                                    [targetKey]: fb,
+                                  }));
+                                }
+                              }}
+                            />
+                          </div>
+                        ) : null}
 
-                        {msg.cartActions && msg.cartActions.length > 0 ? (
-                          <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-[#c8a055]/25 pt-2.5">
-                            {msg.cartActions.map((act, idx) => (
-                              <span
-                                key={`${act.item.id}-${idx}`}
-                                className="inline-flex items-center gap-1.5 rounded-pill border border-[#c8a055]/55 bg-[#fbf3e1] px-3 py-1 text-[11px] font-bold text-brand-dark"
-                              >
-                                <Check
-                                  className="h-3.5 w-3.5 text-emerald-700"
-                                  aria-hidden="true"
+                        {msg.suggestedItems && msg.suggestedItems.length > 0 ? (
+                          <div className="mt-3 w-full space-y-2.5">
+                            <p className="px-1 text-xs font-bold text-[#7c5e25]">
+                              اضغط «أضف للسلة» مباشرة بدون كتابة:
+                            </p>
+                            {msg.suggestedItems.map((suggested) => {
+                              const freshItem =
+                                menuById.get(suggested.id) ?? suggested;
+                              return (
+                                <MenuItemCard
+                                  key={freshItem.id}
+                                  item={freshItem}
+                                  onAdd={handleAddToCart}
+                                  onDecrease={handleDecreaseFromMenuCard}
+                                  quantityInCart={getItemQtyInCart(freshItem.id)}
+                                  compact
                                 />
-                                أُضيف للسلة: {act.item.name}
-                                {act.notes ? ` (${act.notes})` : ""}
-                              </span>
-                            ))}
+                              );
+                            })}
                           </div>
-                        ) : null}
-
-                        {msg.serviceTag ? (
-                          <div className="mt-2.5 rounded-[12px] border border-[#c8a055]/50 bg-[#fbf3e1] px-3 py-2 text-[11px] font-bold text-brand-dark">
-                            ✦ {msg.serviceTag}
-                          </div>
-                        ) : null}
-
-                        {msg.orderId && activeOrder?.id === msg.orderId ? (
-                          <button
-                            type="button"
-                            onClick={() => setViewMode("order")}
-                            className="btn-luxury mt-3 flex min-h-[44px] w-full items-center justify-between rounded-[14px] px-3.5 py-2 text-xs font-bold"
-                          >
-                            <span>
-                              حالة الطلب الآن: {getOrderBadgeText(activeOrder)}
-                            </span>
-                            <span className="underline">التفاصيل ←</span>
-                          </button>
                         ) : null}
                       </div>
+                    );
+                  })}
 
-                      {msg.requestFeedbackForOrderId ? (
-                        <div className="mt-2.5 w-full">
-                          <FeedbackCard
-                            orderId={msg.requestFeedbackForOrderId}
-                            tableCode={tableCode}
-                            existingFeedback={
-                              activeOrder?.id === msg.requestFeedbackForOrderId
-                                ? orderFeedback
-                                : chatFeedbackByTarget[
-                                    msg.requestFeedbackForOrderId
-                                  ] ?? null
-                            }
-                            onSubmitted={(fb) => {
-                              if (
-                                activeOrder?.id ===
-                                msg.requestFeedbackForOrderId
-                              ) {
-                                setOrderFeedback(fb);
-                              } else if (msg.requestFeedbackForOrderId) {
-                                const targetKey = msg.requestFeedbackForOrderId;
-                                setChatFeedbackByTarget((prev) => ({
-                                  ...prev,
-                                  [targetKey]: fb,
-                                }));
-                              }
-                            }}
-                          />
-                        </div>
-                      ) : null}
-
-                      {msg.suggestedItems && msg.suggestedItems.length > 0 ? (
-                        <div className="mt-2.5 w-full space-y-2">
-                          <p className="px-1 text-[11px] font-bold text-[#7c5e25]">
-                            ✦ اختر وأضف بضغطة واحدة
-                          </p>
-                          {msg.suggestedItems.map((suggested) => {
-                            const freshItem =
-                              menuById.get(suggested.id) ?? suggested;
-                            return (
-                              <MenuItemCard
-                                key={freshItem.id}
-                                item={freshItem}
-                                onAdd={handleAddToCart}
-                                quantityInCart={getItemQtyInCart(freshItem.id)}
-                                compact
-                              />
-                            );
-                          })}
-                        </div>
-                      ) : null}
+                  {isBotTyping ? (
+                    <div className="chat-msg-enter flex items-end justify-end">
+                      <div
+                        aria-label="أبو سليم يكتب الآن"
+                        className="flex items-center gap-2.5 rounded-[20px] rounded-tl-[6px] border border-[#e3d7be] bg-white px-4 py-3 shadow-card"
+                      >
+                        <AbuSalimAvatar className="h-6 w-6" />
+                        <span className="text-sm font-bold text-brand-dark">
+                          أبو سليم يرد عليك
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <span className="typing-dot-1 h-1.5 w-1.5 rounded-full bg-[#b9934c]" />
+                          <span className="typing-dot-2 h-1.5 w-1.5 rounded-full bg-[#b9934c]" />
+                          <span className="typing-dot-3 h-1.5 w-1.5 rounded-full bg-[#b9934c]" />
+                        </span>
+                      </div>
                     </div>
-                  );
-                })}
+                  ) : null}
 
-                {isBotTyping ? (
-                  <div className="chat-msg-enter flex items-end justify-end">
-                    <div
-                      aria-label="النادل الخاص يكتب الآن"
-                      className="flex items-center gap-2.5 rounded-[20px] rounded-tl-[6px] border border-[#dfd2b8] bg-white/95 px-4 py-3 shadow-[0_6px_18px_rgba(20,16,10,0.06)]"
+                  {chatError ? (
+                    <ErrorState
+                      title="تعذّر إرسال الرسالة"
+                      description={chatError}
+                      onRetry={
+                        lastFailedMessage
+                          ? () => handleSendText(lastFailedMessage, false)
+                          : undefined
+                      }
+                    />
+                  ) : null}
+
+                  <div ref={messagesEndRef} />
+                </div>
+              </main>
+
+              {/* Time-based Suggestions & Voice/Text Composer */}
+              <div className="shrink-0 border-t border-[#e8dfc8] bg-brand-surface px-3 py-2.5">
+                {isListening ? (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="mb-2 flex items-center justify-between gap-2 rounded-pill border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-bold text-red-800"
+                  >
+                    <span className="flex items-center gap-2">
+                      <span className="h-2 w-2 shrink-0 animate-ping rounded-full bg-red-600" />
+                      <span>أبو سليم يسمعك الآن... احكي طلبك</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => recognitionRef.current?.stop()}
+                      className="min-h-[36px] rounded-pill bg-red-600 px-3 py-1 text-xs font-bold text-white"
                     >
-                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#c8a055]/60 bg-[#faf1dd]">
-                        <Sparkles
-                          className="h-3 w-3 text-[#9a752e]"
-                          aria-hidden="true"
-                        />
-                      </span>
-                      <span className="text-xs font-bold text-brand-dark">
-                        النادل الخاص يجهز الرد
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <span className="typing-dot-1 h-1.5 w-1.5 rounded-full bg-[#b9934c]" />
-                        <span className="typing-dot-2 h-1.5 w-1.5 rounded-full bg-[#b9934c]" />
-                        <span className="typing-dot-3 h-1.5 w-1.5 rounded-full bg-[#b9934c]" />
-                      </span>
-                    </div>
+                      إيقاف وإرسال
+                    </button>
                   </div>
-                ) : null}
+                ) : voiceTip ? (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="mb-2 flex items-center justify-between gap-2 rounded-[14px] border border-[#b9934c]/60 bg-brand-gold-soft px-3 py-2 text-xs font-bold text-brand-dark"
+                  >
+                    <span>🎙️ {voiceTip}</span>
+                    <button
+                      type="button"
+                      aria-label="إغلاق التنبيه"
+                      onClick={() => setVoiceTip(null)}
+                      className="shrink-0 rounded-full p-1 hover:bg-black/5"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    className="no-scrollbar mb-2 flex gap-1.5 overflow-x-auto pb-0.5"
+                    aria-label="اقتراحات حسب الوقت"
+                  >
+                    {latestQuickReplies.map((suggestion) => (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        disabled={isBotTyping}
+                        onClick={() => handleSendText(suggestion)}
+                        className="btn-luxury min-h-[44px] shrink-0 rounded-pill px-4 py-2 text-sm font-bold disabled:opacity-50"
+                      >
+                        {suggestion}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
-                {chatError ? (
-                  <ErrorState
-                    title="تعذّر إرسال الرسالة"
-                    description={chatError}
-                    onRetry={
-                      lastFailedMessage
-                        ? () => handleSendText(lastFailedMessage, false)
-                        : undefined
-                    }
-                  />
-                ) : null}
-
-                <div ref={messagesEndRef} />
-              </div>
-            </main>
-          )}
-        </div>
-
-        {/* Soft Floating Champagne-Pearl Bottom Composer Dock */}
-        {viewMode === "chat" ? (
-          <div className="z-20 shrink-0 border-t border-[#c8a055]/40 bg-[#fcf8f0]/96 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-8px_24px_rgba(120,90,40,0.08)] backdrop-blur-md">
-              {cartCount > 0 ? (
-                <div className="mb-2.5 flex items-center justify-between gap-2 rounded-[16px] border border-[#c8a055]/65 bg-gradient-to-l from-[#1c1610] to-[#261e15] px-3.5 py-2 text-[#faf3e6] shadow-sm">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleSendText(inputValue);
+                  }}
+                  className="flex items-center gap-1.5 rounded-[20px] border border-[#d6c9ae] bg-white p-1.5 shadow-sm focus-within:border-brand-dark"
+                >
+                  <label htmlFor="chat-input" className="sr-only">
+                    اكتب طلبك أو سؤالك لأبو سليم
+                  </label>
                   <button
                     type="button"
-                    onClick={() => setIsCartOpen(true)}
-                    className="min-h-[42px] flex-1 text-right text-xs font-bold text-[#f2d48e]"
+                    onClick={startVoiceInput}
+                    disabled={isBotTyping}
+                    data-active={isListening}
+                    aria-label={isListening ? "إيقاف التسجيل الصوتي" : "التحدث مع أبو سليم"}
+                    aria-pressed={isListening}
+                    className={`inline-flex min-h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[14px] transition disabled:opacity-50 ${
+                      isListening
+                        ? "border border-red-600 bg-red-600 text-white shadow-sm"
+                        : "btn-luxury"
+                    }`}
                   >
-                    <span className="ml-1.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#e6c378] px-1.5 text-[11px] font-bold text-[#141414]">
-                      {cartCount}
-                    </span>
-                    طلبكم بالسلة · {cartTotal} {CURRENCY_LABEL}
+                    {isListening ? (
+                      <MicOff className="h-5 w-5 animate-pulse" aria-hidden="true" />
+                    ) : (
+                      <Mic className="h-5 w-5" aria-hidden="true" />
+                    )}
                   </button>
+                  <input
+                    ref={chatInputRef}
+                    id="chat-input"
+                    type="text"
+                    enterKeyHint="send"
+                    autoComplete="off"
+                    value={inputValue}
+                    onChange={(e) => {
+                      setInputValue(e.target.value);
+                      if (voiceTip) setVoiceTip(null);
+                    }}
+                    placeholder="احكي أو اكتب لأبو سليم..."
+                    className="min-h-[48px] min-w-0 flex-1 bg-transparent px-2 text-base text-brand-dark placeholder:text-brand-sage focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVoiceOutputEnabled((enabled) => {
+                        const next = !enabled;
+                        if (
+                          !next &&
+                          typeof window !== "undefined" &&
+                          "speechSynthesis" in window
+                        ) {
+                          window.speechSynthesis.cancel();
+                        }
+                        return next;
+                      });
+                    }}
+                    aria-label={
+                      voiceOutputEnabled
+                        ? "كتم صوت قراءة الردود"
+                        : "تشغيل صوت قراءة الردود"
+                    }
+                    aria-pressed={voiceOutputEnabled}
+                    className="btn-luxury inline-flex min-h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[14px]"
+                  >
+                    {voiceOutputEnabled ? (
+                      <Volume2 className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <VolumeX className="h-4 w-4 opacity-55" aria-hidden="true" />
+                    )}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!inputValue.trim() || isBotTyping}
+                    aria-label="إرسال الرسالة"
+                    className="btn-luxury inline-flex min-h-[48px] min-w-[68px] shrink-0 items-center justify-center gap-1.5 rounded-[14px] px-4 text-sm font-bold disabled:opacity-45"
+                  >
+                    <Send className="h-4 w-4" aria-hidden="true" />
+                    <span>إرسال</span>
+                  </button>
+                </form>
+              </div>
+            </div>
+          ) : null}
+
+          {/* TAB 3: CART ("السلة") */}
+          {activeTab === "cart" ? (
+            <main className="flex h-full flex-col justify-between overflow-y-auto px-4 py-4">
+              <div className="space-y-3 pb-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-bold text-brand-dark">
+                    سلة طلبك · طاولة {tableCode}
+                  </h2>
+                  {cartCount > 0 ? (
+                    <span className="rounded-pill bg-brand-gold-soft px-3 py-1 text-xs font-bold text-brand-dark">
+                      {cartCount} أصناف
+                    </span>
+                  ) : null}
+                </div>
+
+                {cart.length === 0 ? (
+                  <EmptyState
+                    title="سلتك لا تزال فارغة"
+                    description="اختر أطباقك بالصوَر من المنيو أو اطلب من أبو سليم ترشيح أطيب الأصناف."
+                    icon={<ShoppingBag className="h-6 w-6" aria-hidden="true" />}
+                    action={
+                      <div className="flex flex-wrap justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("menu")}
+                          className="btn-luxury min-h-[48px] rounded-[14px] px-5 py-2.5 text-sm font-bold"
+                        >
+                          تصفّح المنيو
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("waiter")}
+                          className="btn-luxury min-h-[48px] rounded-[14px] px-5 py-2.5 text-sm font-bold"
+                        >
+                          اسأل أبو سليم
+                        </button>
+                      </div>
+                    }
+                  />
+                ) : (
+                  <>
+                    {cart.map((item, idx) => {
+                      const menuItem = menuById.get(item.menuItemId);
+                      return (
+                        <div
+                          key={`${item.menuItemId}-${idx}`}
+                          className="rounded-[20px] border border-[#e3d7be] bg-white p-4 shadow-card"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                              {menuItem ? (
+                                <ItemVisual
+                                  image={menuItem.image}
+                                  alt={item.name}
+                                  size="sm"
+                                />
+                              ) : null}
+                              <div>
+                                <h3 className="text-base font-bold text-brand-dark">
+                                  {item.name}
+                                </h3>
+                                <p className="mt-0.5 text-sm text-brand-sage">
+                                  {item.price} {CURRENCY_LABEL} × {item.quantity} ={" "}
+                                  <strong className="text-[#8c6823]">
+                                    {item.price * item.quantity} {CURRENCY_LABEL}
+                                  </strong>
+                                </p>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveItem(idx)}
+                              aria-label={`حذف ${item.name}`}
+                              className="btn-luxury inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-[12px]"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-2 rounded-[14px] border border-[#d9c7a1] bg-brand-cream p-1">
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateQuantity(idx, -1)}
+                                aria-label={`إنقاص كمية ${item.name}`}
+                                className="btn-luxury inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px]"
+                              >
+                                <Minus className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                              <span className="min-w-[28px] text-center text-base font-bold text-brand-dark">
+                                {item.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateQuantity(idx, 1)}
+                                aria-label={`زيادة كمية ${item.name}`}
+                                className="btn-luxury inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[10px]"
+                              >
+                                <Plus className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </div>
+
+                            <input
+                              type="text"
+                              value={item.notes ?? ""}
+                              onChange={(e) =>
+                                handleUpdateItemNotes(idx, e.target.value)
+                              }
+                              placeholder="توصية خاصة (مثلاً: بدون بصل)"
+                              className="min-h-[48px] min-w-[180px] flex-1 rounded-[14px] border border-[#dfd3ba] bg-brand-cream/70 px-3.5 text-sm text-brand-dark placeholder:text-brand-sage focus:border-brand-dark focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    <div className="rounded-[20px] border border-[#e3d7be] bg-white p-4 shadow-card">
+                      <label
+                        htmlFor="cart-general-notes"
+                        className="block text-sm font-bold text-brand-dark"
+                      >
+                        ملاحظات عامة للمائدة (اختياري)
+                      </label>
+                      <textarea
+                        id="cart-general-notes"
+                        rows={2}
+                        value={orderNotes}
+                        onChange={(e) => setOrderNotes(e.target.value)}
+                        placeholder="مثلاً: تقديم المشروبات مع الأكل أو صوص إضافي"
+                        className="mt-2 w-full rounded-[14px] border border-[#dfd3ba] bg-brand-cream/70 p-3 text-base text-brand-dark placeholder:text-brand-sage focus:border-brand-dark focus:outline-none sm:text-sm"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {cart.length > 0 ? (
+                <div className="sticky bottom-0 rounded-[20px] border border-[#c8a055]/60 bg-white p-4 shadow-[0_-6px_20px_rgba(90,70,35,0.08)]">
+                  {orderError ? (
+                    <p
+                      role="alert"
+                      className="mb-3 rounded-[12px] bg-red-50 px-3 py-2 text-sm font-bold text-red-800"
+                    >
+                      {orderError}
+                    </p>
+                  ) : null}
+                  <div className="mb-3 flex items-center justify-between">
+                    <span className="text-base font-bold text-brand-sage">
+                      الإجمالي المستحق
+                    </span>
+                    <span className="text-xl font-bold text-brand-dark">
+                      {cartTotal} {CURRENCY_LABEL}
+                    </span>
+                  </div>
                   <button
                     type="button"
                     disabled={isSubmittingOrder}
                     onClick={() => void submitOrderNow(cart, orderNotes)}
-                    className="btn-luxury min-h-[42px] shrink-0 rounded-[12px] px-4 py-2 text-xs font-bold disabled:opacity-60"
+                    className="btn-luxury inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-[16px] px-5 py-3 text-base font-bold disabled:opacity-60"
                   >
-                    إرسال الطلب للكابتن ✓
+                    {isSubmittingOrder
+                      ? "جاري إرسال طلبكم للكابتن..."
+                      : "أرسل الطلب للكابتن ✓"}
                   </button>
                 </div>
               ) : null}
+            </main>
+          ) : null}
 
-              {isListening ? (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="mb-2 flex items-center justify-between gap-2 rounded-pill border border-red-200 bg-red-50/95 px-3.5 py-1.5 text-xs font-bold text-red-800"
-                >
-                  <span className="flex items-center gap-2">
-                    <span className="h-2 w-2 shrink-0 animate-ping rounded-full bg-red-600" />
-                    <span>جاري الاستماع باللهجة الفلسطينية... تحدث بطلبك</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => recognitionRef.current?.stop()}
-                    className="rounded-pill bg-red-600 px-2.5 py-0.5 text-[11px] font-bold text-white"
-                  >
-                    إيقاف وإرسال
-                  </button>
-                </div>
-              ) : voiceTip ? (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="mb-2 flex items-center justify-between gap-2 rounded-[14px] border border-[#b9934c]/60 bg-brand-gold-soft/95 px-3 py-2 text-[11px] font-bold text-brand-dark"
-                >
-                  <span>🎙️ {voiceTip}</span>
-                  <button
-                    type="button"
-                    aria-label="إغلاق التنبيه"
-                    onClick={() => setVoiceTip(null)}
-                    className="shrink-0 rounded-full p-1 hover:bg-black/5"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              ) : (
-                <div
-                  className="no-scrollbar mb-2 flex gap-1.5 overflow-x-auto pb-0.5"
-                  aria-label="اقتراحات سريعة"
-                >
-                  {latestQuickReplies.map((suggestion) => (
-                    <button
-                      key={suggestion}
-                      type="button"
-                      disabled={isBotTyping}
-                      onClick={() => handleSendText(suggestion)}
-                      className="btn-luxury min-h-[40px] shrink-0 rounded-pill px-3.5 py-1.5 text-xs font-bold disabled:opacity-50"
-                    >
-                      <span className="ml-1 text-[#b9934c]" aria-hidden="true">
-                        ✦
+          {/* TAB 4: ORDERS ("طلباتي" - 3-step live tracker + feedback) */}
+          {activeTab === "orders" ? (
+            <main className="h-full space-y-4 overflow-y-auto px-4 py-4">
+              {activeOrder ? (
+                <>
+                  {activeOrder.items.some((i) => i.station === "shisha") ? (
+                    <div className="flex items-center justify-between gap-2 rounded-[16px] border border-[#dfd2b8] bg-white px-4 py-3 shadow-card">
+                      <span className="text-sm font-bold text-brand-dark">
+                        تحتاج فحم أو تبديل راس للأرجيلة؟
                       </span>
-                      {suggestion}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void handleSendText(inputValue);
-                }}
-                className="flex items-center gap-1.5 rounded-[22px] border border-[#c8a055]/60 bg-white p-1.5 shadow-[0_4px_14px_rgba(120,90,40,0.08)] transition focus-within:border-[#8f6d2e] focus-within:ring-2 focus-within:ring-[#c8a055]/25"
-              >
-                <label htmlFor="chat-input" className="sr-only">
-                  اكتب طلبك أو سؤالك للنادل الذكي
-                </label>
-                <button
-                  type="button"
-                  onClick={startVoiceInput}
-                  disabled={isBotTyping}
-                  data-active={isListening}
-                  aria-label={isListening ? "إيقاف التسجيل الصوتي" : "التحدث للنادل الذكي"}
-                  aria-pressed={isListening}
-                  className={`inline-flex min-h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full transition disabled:opacity-50 ${
-                    isListening
-                      ? "border border-red-600 bg-red-600 text-white shadow-sm"
-                      : "btn-luxury"
-                  }`}
-                >
-                  {isListening ? (
-                    <MicOff className="h-5 w-5 animate-pulse" aria-hidden="true" />
-                  ) : (
-                    <Mic className="h-5 w-5" aria-hidden="true" />
-                  )}
-                </button>
-                <input
-                  ref={chatInputRef}
-                  id="chat-input"
-                  type="text"
-                  enterKeyHint="send"
-                  autoComplete="off"
-                  value={inputValue}
-                  onChange={(e) => {
-                    setInputValue(e.target.value);
-                    if (voiceTip) setVoiceTip(null);
-                  }}
-                  placeholder="اطلب ما تشتهي أو اسأل النادل..."
-                  className="min-h-[44px] min-w-0 flex-1 bg-transparent px-2 text-base text-brand-dark placeholder:text-brand-sage/85 focus:outline-none sm:text-sm"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setVoiceOutputEnabled((enabled) => {
-                      const next = !enabled;
-                      if (!next && typeof window !== "undefined" && "speechSynthesis" in window) {
-                        window.speechSynthesis.cancel();
-                      }
-                      return next;
-                    });
-                  }}
-                  aria-label={voiceOutputEnabled ? "كتم صوت ردود النادل" : "تشغيل صوت ردود النادل"}
-                  aria-pressed={voiceOutputEnabled}
-                  className="btn-luxury inline-flex min-h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full"
-                  title={voiceOutputEnabled ? "الصوت مفعل (اضغط للكتم)" : "الصوت مكتوم (اضغط للتشغيل)"}
-                >
-                  {voiceOutputEnabled ? (
-                    <Volume2 className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <VolumeX className="h-4 w-4 opacity-55" aria-hidden="true" />
-                  )}
-                </button>
-                <button
-                  type="submit"
-                  disabled={!inputValue.trim() || isBotTyping}
-                  aria-label="إرسال الرسالة"
-                  className="btn-luxury inline-flex min-h-[44px] min-w-[64px] shrink-0 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold shadow-sm disabled:opacity-45"
-                >
-                  <Send className="h-4 w-4" aria-hidden="true" />
-                  <span>إرسال</span>
-                </button>
-              </form>
-            </div>
-        ) : null}
-      </div>
-
-      {/* Full Printed-Style Baron Palace Menu Modal */}
-      {isMenuOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur-[4px] sm:items-center sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="منيو قصر البارون الكامل"
-        >
-          <div
-            className="fixed inset-0"
-            onClick={closeMenuModal}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 flex max-h-[84dvh] w-full max-w-lg flex-col overflow-hidden rounded-[24px] border-2 border-[#c8a055]/85 bg-[#15110c] text-[#faf3e6] shadow-[0_24px_70px_rgba(0,0,0,0.55)]">
-            {/* Clean Text-Free Baron Palace Atmospheric Background */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-55"
-              style={{ backgroundImage: `url('${menuBackdropImage}')` }}
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#140f0a]/65 via-[#120e09]/74 to-[#0d0a06]/84"
-            />
-            <BaronCorners gold />
-
-            {/* Printed Menu Header */}
-            <div className="relative z-10 flex shrink-0 items-center justify-between border-b border-[#c8a055]/40 px-4 py-3.5 sm:px-5 sm:py-4">
-              <div className="flex items-center gap-3">
-                <BaronEmblem className="h-11 w-11" />
-                <div>
-                  <p className="luxury-italic text-sm font-bold text-[#e6c378]">
-                    {RESTAURANT_FULL_NAME}
-                  </p>
-                  <p
-                    dir="ltr"
-                    className="text-[11px] font-bold tracking-[0.22em] text-[#d5c6a8]"
-                  >
-                    ✦ MENU ✦
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={closeMenuModal}
-                aria-label="إغلاق المنيو"
-                className="btn-luxury inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-box"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            {/* Category Tabs (Horizontal Scroll Left/Right) */}
-            <div className="relative z-10 flex shrink-0 items-center gap-1.5 border-b border-[#c8a055]/30 bg-black/35 px-2.5 py-2.5">
-              <button
-                type="button"
-                aria-label="تمرير التصنيفات لليمين"
-                onClick={() =>
-                  categoryScrollRef.current?.scrollBy({
-                    left: 160,
-                    behavior: "smooth",
-                  })
-                }
-                className="btn-luxury hidden min-h-[40px] min-w-[36px] shrink-0 items-center justify-center rounded-full sm:inline-flex"
-              >
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-
-              <div
-                ref={categoryScrollRef}
-                onWheel={(e) => {
-                  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-                    e.currentTarget.scrollLeft += e.deltaY;
-                  }
-                }}
-                className="no-scrollbar flex flex-1 flex-nowrap items-center gap-2 overflow-x-auto scroll-smooth py-0.5"
-              >
-                {categories.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    data-active={selectedCategory === cat}
-                    onClick={() => setSelectedCategory(cat)}
-                    className="btn-luxury min-h-[44px] shrink-0 whitespace-nowrap rounded-pill px-4 py-2 text-xs font-bold"
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                aria-label="تمرير التصنيفات لليسار"
-                onClick={() =>
-                  categoryScrollRef.current?.scrollBy({
-                    left: -160,
-                    behavior: "smooth",
-                  })
-                }
-                className="btn-luxury hidden min-h-[40px] min-w-[36px] shrink-0 items-center justify-center rounded-full sm:inline-flex"
-              >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            {/* Printed Menu Items List */}
-            <div className="relative z-10 min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 pb-6">
-              {groupedFilteredMenu.length === 0 ? (
-                <EmptyState
-                  title="لا توجد أصناف في هذا التصنيف"
-                  description="جرّب اختيار تصنيف آخر من القائمة."
-                />
-              ) : (
-                groupedFilteredMenu.map((group) => (
-                  <section key={group.category} aria-label={group.category}>
-                    <BaronSectionDivider title={group.category} dark />
-                    <div className="mt-1">
-                      {group.items.map((item) => (
-                        <MenuItemCard
-                          key={item.id}
-                          item={item}
-                          variant="printed"
-                          onAdd={handleAddToCart}
-                          quantityInCart={getItemQtyInCart(item.id)}
-                        />
-                      ))}
+                      <button
+                        type="button"
+                        disabled={isBotTyping}
+                        onClick={() => void handleSendText("فحم للأرجيلة")}
+                        className="btn-luxury min-h-[44px] shrink-0 rounded-[12px] px-3.5 py-2 text-xs font-bold"
+                      >
+                        🔥 طلب فحم
+                      </button>
                     </div>
-                  </section>
-                ))
+                  ) : null}
+
+                  <OrderStatusTracker
+                    order={activeOrder}
+                    feedback={orderFeedback}
+                    onFeedbackSubmitted={(fb) => setOrderFeedback(fb)}
+                    onBackToChat={() => setActiveTab("menu")}
+                  />
+                </>
+              ) : (
+                <EmptyState
+                  title="ما في طلبات قيد التنفيذ حالياً"
+                  description="عند إرسال طلبك من السلة رح تقدر تتابع مراحله هون: استلمنا طلبك ← قيد التحضير ← جاهز."
+                  icon={<ClipboardCheck className="h-6 w-6" aria-hidden="true" />}
+                  action={
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("menu")}
+                        className="btn-luxury min-h-[48px] rounded-[14px] px-5 py-2.5 text-sm font-bold"
+                      >
+                        تصفّح المنيو
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("waiter")}
+                        className="btn-luxury min-h-[48px] rounded-[14px] px-5 py-2.5 text-sm font-bold"
+                      >
+                        اسأل أبو سليم
+                      </button>
+                    </div>
+                  }
+                />
               )}
-            </div>
-
-            {cartCount > 0 ? (
-              <div className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-t border-[#c8a055]/45 bg-[#120e09]/95 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
-                <span className="text-xs font-bold text-[#e6c378]">
-                  طلبكم: {cartCount} أصناف · {cartTotal} {CURRENCY_LABEL}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    closeMenuModal();
-                    setIsCartOpen(true);
-                  }}
-                  className="btn-luxury min-h-[44px] rounded-[12px] px-4 py-2 text-xs font-bold"
-                >
-                  مراجعة السلة ←
-                </button>
-              </div>
-            ) : null}
-          </div>
+            </main>
+          ) : null}
         </div>
-      ) : null}
 
-      {/* Cart Bottom Sheet */}
-      <CartBottomSheet
-        isOpen={isCartOpen}
-        onClose={() => setIsCartOpen(false)}
-        items={cart}
-        orderNotes={orderNotes}
-        onOrderNotesChange={setOrderNotes}
-        onUpdateQuantity={handleUpdateQuantity}
-        onUpdateItemNotes={handleUpdateItemNotes}
-        onRemoveItem={handleRemoveItem}
-        onConfirm={() => void submitOrderNow(cart, orderNotes)}
-        isSubmitting={isSubmittingOrder}
-        error={orderError}
-      />
+        {/* Fixed 4-Button Bottom Navigation Bar: المنيو / أبو سليم / السلة / طلباتي */}
+        <nav
+          aria-label="التنقل الرئيسي للزبون"
+          className="z-30 grid shrink-0 grid-cols-4 gap-1.5 border-t border-[#e8dfc8] bg-brand-surface px-2.5 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 shadow-[0_-6px_20px_rgba(90,70,35,0.06)]"
+        >
+          <button
+            type="button"
+            data-active={activeTab === "menu"}
+            onClick={() => setActiveTab("menu")}
+            className="btn-luxury flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-[14px] px-1 py-1.5 text-xs font-bold"
+          >
+            <UtensilsCrossed className="h-5 w-5" aria-hidden="true" />
+            <span>المنيو</span>
+          </button>
+
+          <button
+            type="button"
+            data-active={activeTab === "waiter"}
+            onClick={() => setActiveTab("waiter")}
+            className="btn-luxury relative flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-[14px] px-1 py-1.5 text-xs font-bold"
+          >
+            <AbuSalimAvatar className="h-6 w-6" />
+            <span>أبو سليم</span>
+          </button>
+
+          <button
+            type="button"
+            data-active={activeTab === "cart"}
+            onClick={() => setActiveTab("cart")}
+            className="btn-luxury relative flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-[14px] px-1 py-1.5 text-xs font-bold"
+          >
+            <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+            <span>السلة</span>
+            {cartCount > 0 ? (
+              <span
+                key={cartPopTick}
+                className={`cart-pop absolute left-2 top-1.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 text-[11px] font-bold ${
+                  activeTab === "cart"
+                    ? "bg-white text-brand-dark"
+                    : "bg-brand-dark text-white"
+                }`}
+              >
+                {cartCount}
+              </span>
+            ) : null}
+          </button>
+
+          <button
+            type="button"
+            data-active={activeTab === "orders"}
+            onClick={() => setActiveTab("orders")}
+            className="btn-luxury relative flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-[14px] px-1 py-1.5 text-xs font-bold"
+          >
+            <ClipboardCheck className="h-5 w-5" aria-hidden="true" />
+            <span>طلباتي</span>
+            {activeOrder ? (
+              <span
+                aria-hidden="true"
+                className="absolute left-2.5 top-2 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white"
+              />
+            ) : null}
+          </button>
+        </nav>
+      </div>
     </div>
   );
 }

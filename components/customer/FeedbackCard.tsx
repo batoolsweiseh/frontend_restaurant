@@ -52,9 +52,12 @@ export function FeedbackCard({
           className="mx-auto h-9 w-9 text-brand-dark"
           aria-hidden="true"
         />
-        <h3 className="mt-2 text-base font-bold text-brand-dark">
-          شكراً لملاحظاتكم في {RESTAURANT_NAME} ✦
+        <h3 className="mt-2.5 text-lg font-bold text-brand-dark">
+          نوّرتونا وأسعدتونا في {RESTAURANT_NAME} ✦
         </h3>
+        <p className="mt-1 text-sm text-brand-sage">
+          رأيكم الغالي بيوصل لإدارتنا فوراً، ونتشرف بخدمتكم مجدداً في كل وقت.
+        </p>
         <div
           className="mt-2 flex items-center justify-center gap-1"
           aria-label={`تقييمكم ${existingFeedback.rating} من 5`}
@@ -126,10 +129,10 @@ export function FeedbackCard({
         <span className="ml-1 not-italic text-brand-gold">✦</span>
         {RESTAURANT_NAME} <span dir="ltr">Baron Palace</span>
       </p>
-      <h3 className="mt-1 text-base font-bold text-brand-dark">
+      <h3 className="mt-1.5 text-lg font-bold text-brand-dark">
         صحتين وهناء! كيف كانت تجربتكم اليوم؟
       </h3>
-      <p className="mt-1 text-xs text-brand-sage">
+      <p className="mt-1 text-sm text-brand-sage">
         ملاحظاتكم تهمّنا لنرتقي دائماً بمستوى الخدمة والمذاق.
       </p>
 
@@ -151,10 +154,10 @@ export function FeedbackCard({
                 setRating(star);
                 setError(null);
               }}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-box border border-transparent transition hover:bg-brand-gold-soft/50 focus-visible:outline-2 focus-visible:outline-brand-dark"
+              className="inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-box border border-transparent transition hover:bg-brand-gold-soft/50 focus-visible:outline-2 focus-visible:outline-brand-dark"
             >
               <Star
-                className={`h-7 w-7 transition ${
+                className={`h-8 w-8 transition ${
                   active
                     ? "scale-110 fill-[#b9934c] text-[#b9934c]"
                     : "text-brand-border"
@@ -167,11 +170,11 @@ export function FeedbackCard({
       </div>
 
       <div className="mt-4">
-        <p className="flex items-center gap-1.5 text-xs font-bold text-brand-dark">
-          <AlertTriangle className="h-3.5 w-3.5 text-brand-gold" aria-hidden="true" />
-          ملاحظات سريعة بعد الأكل (اختياري — تصل للإدارة فوراً)
+        <p className="flex items-center gap-1.5 text-sm font-bold text-brand-dark">
+          <AlertTriangle className="h-4 w-4 text-brand-gold" aria-hidden="true" />
+          ملاحظات سريعة بعد الأكل (اختياري)
         </p>
-        <div className="mt-2 flex flex-wrap gap-1.5">
+        <div className="mt-2.5 flex flex-wrap gap-2">
           {POST_MEAL_REPORT_TAGS.map((tag) => {
             const active = selectedTags.includes(tag);
             return (
@@ -181,7 +184,7 @@ export function FeedbackCard({
                 data-active={active}
                 aria-pressed={active}
                 onClick={() => toggleTag(tag)}
-                className="btn-luxury min-h-[38px] rounded-pill px-3 py-1.5 text-[11px] font-bold"
+                className="btn-luxury min-h-[44px] rounded-pill px-3.5 py-2 text-xs font-bold"
               >
                 {tag}
               </button>
@@ -193,7 +196,7 @@ export function FeedbackCard({
       <div className="mt-4">
         <label
           htmlFor={`feedback-comment-${orderId}`}
-          className="block text-xs font-bold text-brand-dark"
+          className="block text-sm font-bold text-brand-dark"
         >
           تفاصيل إضافية (اختياري)
         </label>
@@ -203,7 +206,7 @@ export function FeedbackCard({
           value={comment}
           onChange={(e) => setComment(e.target.value)}
           placeholder="مثلاً: تأخر الطلب أو ناقص صوص/ملاعق أو انطباعكم عن الطعم..."
-          className="mt-1.5 w-full rounded-box border border-brand-border bg-brand-cream/60 p-3 text-sm text-brand-dark placeholder:text-brand-sage focus:border-brand-gold focus:outline-none"
+          className="mt-1.5 w-full rounded-box border border-brand-border bg-brand-cream/60 p-3 text-base text-brand-dark placeholder:text-brand-sage focus:border-brand-gold focus:outline-none sm:text-sm"
         />
       </div>
 
@@ -216,7 +219,7 @@ export function FeedbackCard({
       <button
         type="submit"
         disabled={submitting}
-        className="btn-luxury mt-4 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-box px-5 py-2.5 text-sm font-bold disabled:opacity-60"
+        className="btn-luxury mt-4 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-box px-5 py-3 text-base font-bold disabled:opacity-60"
       >
         {submitting ? (
           <>
