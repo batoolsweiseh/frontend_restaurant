@@ -119,18 +119,6 @@ const STATUS_LABEL: Record<Order["status"], string> = {
   ready: "جاهز للتقديم",
 };
 
-const DISCOVERY_SHORTCUTS: {
-  emoji: string;
-  label: string;
-  prompt?: string;
-  action?: "menu";
-}[] = [
-  { emoji: "⭐", label: "الأكثر طلباً", prompt: "شو المشهور؟" },
-  { emoji: "🍳", label: "إفطار قصر البارون", prompt: "شو عندكم فطور؟" },
-  { emoji: "🍹", label: "مشروبات باردة", prompt: "بدي مشروب بارد" },
-  { emoji: "📖", label: "المنيو الكامل", action: "menu" },
-];
-
 function formatMessageTime(iso: string): string {
   try {
     return new Date(iso).toLocaleTimeString("ar-EG", {
@@ -880,33 +868,36 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   }
 
   return (
-    <div className="relative min-h-[100dvh] bg-brand-cream sm:flex sm:items-center sm:justify-center sm:px-4 sm:py-5">
-      {/* Subtle Baron Palace Tower Atmospheric Backdrop on Desktop */}
+    <div className="relative min-h-[100dvh] bg-[#14100b] sm:flex sm:items-center sm:justify-center sm:px-4 sm:py-5">
+      {/* Clean Text-Free Baron Palace Lounge Backdrop on Desktop */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 hidden bg-cover bg-center opacity-20 blur-[2px] sm:block"
-        style={{ backgroundImage: "url('/brand/baron-tower.jpg')" }}
+        className="pointer-events-none fixed inset-0 hidden bg-cover bg-center opacity-40 sm:block"
+        style={{ backgroundImage: "url('/brand/bg-hall.jpg')" }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 hidden bg-gradient-to-b from-[#17120c]/75 via-[#130f0a]/80 to-[#0e0b08]/90 sm:block"
       />
 
-      {/* Luxury Sugar-Ivory & Black Concierge Frame */}
-      <div className="fixed inset-0 z-10 flex w-full flex-col overflow-hidden bg-brand-cream sm:relative sm:h-[88dvh] sm:min-h-[640px] sm:max-w-[460px] sm:rounded-[28px] sm:border-2 sm:border-[#b9934c]/60 sm:shadow-soft">
-        <BaronCorners />
-        {/* Luxury Sugar-Ivory & Gold Concierge Frame */}
-        <header className="relative z-10 shrink-0 border-b border-[#b9934c]/45 bg-brand-surface/96 px-3 pb-2.5 pt-3 text-brand-dark shadow-[0_6px_22px_rgba(20,16,10,0.06)] backdrop-blur-md sm:px-4 sm:pb-3 sm:pt-3.5">
+      {/* Unified Royal Espresso-Gold & Silk-Ivory Concierge Frame */}
+      <div className="fixed inset-0 z-10 flex w-full flex-col overflow-hidden bg-[#faf6ee] sm:relative sm:h-[88dvh] sm:min-h-[640px] sm:max-w-[460px] sm:rounded-[30px] sm:border-2 sm:border-[#c8a055]/75 sm:shadow-[0_28px_80px_rgba(0,0,0,0.55)]">
+        {/* Royal Espresso & Champagne-Gold Header */}
+        <header className="relative z-10 shrink-0 border-b border-[#c8a055]/55 bg-gradient-to-l from-[#1c1610] via-[#17120c] to-[#120e09] px-3 pb-3 pt-3 text-[#faf3e6] shadow-[0_8px_24px_rgba(14,10,6,0.28)] sm:px-4 sm:pb-3.5 sm:pt-3.5">
           <div className="flex items-center justify-between gap-1.5">
             <button
               type="button"
               onClick={() => setViewMode("chat")}
-              className="min-w-0 text-right transition hover:opacity-85"
+              className="min-w-0 text-right transition hover:opacity-90"
             >
-              <BrandTitle compact />
-              <p className="mt-0.5 hidden text-[11px] text-brand-sage sm:block">
+              <BrandTitle compact dark />
+              <p className="mt-0.5 hidden text-[11px] text-[#d5c6a8] sm:block">
                 {RESTAURANT_SUBTITLE}
               </p>
             </button>
 
             <div className="flex shrink-0 items-center gap-1.5">
-              <span className="rounded-pill border border-[#b9934c]/60 bg-brand-gold-soft px-2.5 py-1.5 text-xs font-bold text-brand-dark sm:px-3">
+              <span className="rounded-pill border border-[#c8a055]/65 bg-[#2a2117] px-2.5 py-1.5 text-xs font-bold text-[#f2d48e] sm:px-3">
                 طاولة {tableCode}
               </span>
 
@@ -944,62 +935,25 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
             </div>
           </div>
 
-          {/* Concierge Status & Voice Controls Strip */}
-          <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#b9934c]/20 pt-2">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold text-brand-sage">
-              <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.18)]" />
-              <span>النادل الذكي جاهز لخدمتكم</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setVoiceOutputEnabled((enabled) => {
-                  const next = !enabled;
-                  if (!next && typeof window !== "undefined" && "speechSynthesis" in window) {
-                    window.speechSynthesis.cancel();
-                  }
-                  return next;
-                });
-              }}
-              aria-label={voiceOutputEnabled ? "إيقاف صوت ردود النادل" : "تشغيل صوت ردود النادل"}
-              aria-pressed={voiceOutputEnabled}
-              data-active={voiceOutputEnabled}
-              className="btn-luxury inline-flex min-h-[34px] items-center gap-1.5 rounded-pill px-3 py-1 text-[11px] font-bold"
-            >
-              {voiceOutputEnabled ? (
-                <>
-                  <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>الصوت مفعل</span>
-                </>
-              ) : (
-                <>
-                  <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>الصوت مكتوم</span>
-                </>
-              )}
-            </button>
-          </div>
-
           {activeOrder && viewMode === "chat" ? (
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setViewMode("order")}
-                className="flex min-h-[44px] flex-1 items-center justify-between rounded-[14px] border border-[#b9934c]/55 bg-brand-gold-soft/85 px-3.5 py-2 text-xs font-bold text-brand-dark shadow-sm transition hover:bg-brand-gold-soft"
+                className="flex min-h-[42px] flex-1 items-center justify-between rounded-[14px] border border-[#c8a055]/60 bg-[#261e15]/95 px-3.5 py-2 text-xs font-bold text-[#f7e7c0] transition hover:bg-[#31261a]"
               >
                 <span className="flex items-center gap-1.5">
-                  <Clock className="h-4 w-4 text-brand-dark" aria-hidden="true" />
+                  <Clock className="h-4 w-4 text-[#e6c378]" aria-hidden="true" />
                   طلبكم #{activeOrder.orderNumber} · {STATUS_LABEL[activeOrder.status]}
                 </span>
-                <span className="underline">متابعة الحالة ←</span>
+                <span className="text-[#e6c378] underline">متابعة الحالة ←</span>
               </button>
               {activeOrder.items.some((item) => item.station === "shisha") ? (
                 <button
                   type="button"
                   disabled={isBotTyping}
                   onClick={() => void handleSendText("فحم للأرجيلة")}
-                  className="btn-luxury inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[14px] px-3 py-2 text-xs font-bold"
+                  className="btn-luxury inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-[14px] px-3 py-2 text-xs font-bold"
                 >
                   <span>🔥 طلب فحم</span>
                 </button>
@@ -1008,16 +962,16 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
           ) : null}
         </header>
 
-        {/* Main Body with Baron Palace Courtyard Backdrop */}
-        <div className="relative min-h-0 flex-1 overflow-hidden">
+        {/* Main Body: Soft Silk-Ivory & Champagne Palace Canvas */}
+        <div className="relative min-h-0 flex-1 overflow-hidden bg-gradient-to-b from-[#fcf9f3] via-[#f8f2e6] to-[#f1e7d5]">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-cover bg-center"
+            className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.06]"
             style={{ backgroundImage: "url('/brand/bg-courtyard.jpg')" }}
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#17120c]/68 via-[#14100b]/58 to-[#110c07]/76"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(200,160,85,0.12),transparent_48%),radial-gradient(circle_at_bottom_left,rgba(185,147,76,0.10),transparent_45%)]"
           />
 
           {viewMode === "order" && activeOrder ? (
@@ -1030,55 +984,33 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
               />
             </main>
           ) : (
-            <main className="relative z-10 h-full space-y-4 overflow-y-auto px-3.5 py-4 sm:px-4">
-              {/* Luxury Concierge Hero Welcome & 1-Tap Guided Tiles */}
+            <main className="relative z-10 h-full space-y-3.5 overflow-y-auto px-3.5 py-4 sm:px-4">
+              {/* Compact Luxury Welcome Strip */}
               <section
-                aria-label="بطاقة الترحيب السريع"
-                className="relative overflow-hidden rounded-[22px] border border-[#c8a055]/65 bg-brand-cream/95 p-4 shadow-[0_14px_34px_rgba(14,10,6,0.28)] backdrop-blur-md"
+                aria-label="ترحيب قصر البارون"
+                className="relative overflow-hidden rounded-[20px] border border-[#c8a055]/50 bg-white/90 px-4 py-3 shadow-[0_6px_22px_rgba(120,90,40,0.08)] backdrop-blur-sm"
               >
                 <BaronCorners gold />
-                <div className="relative z-10">
-                  <div className="flex items-center gap-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/brand/baron-crest.jpg"
-                      alt="شعار قصر البارون"
-                      className="h-14 w-14 shrink-0 rounded-[14px] border border-[#b9934c]/75 object-cover shadow-sm"
-                    />
-                    <div className="min-w-0 flex-1 text-right">
-                      <p className="luxury-italic text-sm font-bold text-brand-dark sm:text-base">
+                <div className="relative z-10 flex items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/brand/baron-crest.jpg"
+                    alt="شعار قصر البارون"
+                    className="h-12 w-12 shrink-0 rounded-[12px] border border-[#c8a055]/75 object-cover shadow-sm"
+                  />
+                  <div className="min-w-0 flex-1 text-right">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <p className="luxury-italic text-sm font-bold text-brand-dark">
                         {RESTAURANT_FULL_NAME}
                       </p>
-                      <p className="mt-0.5 text-xs font-medium text-brand-sage">
-                        {RESTAURANT_SUBTITLE} · طاولة {tableCode}
-                      </p>
-                      <p className="mt-1 text-[11px] font-bold text-[#8b6b2e]">
-                        ✦ اطلب بالكلام أو الكتابة، أو اختر مباشرة من الاختصارات
-                      </p>
+                      <span className="inline-flex items-center gap-1 rounded-pill bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        متصل
+                      </span>
                     </div>
-                  </div>
-
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    {DISCOVERY_SHORTCUTS.map((tile) => (
-                      <button
-                        key={tile.label}
-                        type="button"
-                        disabled={isBotTyping}
-                        onClick={() => {
-                          if (tile.action === "menu") {
-                            setIsMenuOpen(true);
-                          } else if (tile.prompt) {
-                            void handleSendText(tile.prompt);
-                          }
-                        }}
-                        className="btn-luxury flex min-h-[44px] items-center justify-start gap-2 rounded-[14px] px-3 py-2 text-right text-xs font-bold shadow-sm disabled:opacity-50"
-                      >
-                        <span aria-hidden="true" className="text-base">
-                          {tile.emoji}
-                        </span>
-                        <span className="truncate">{tile.label}</span>
-                      </button>
-                    ))}
+                    <p className="mt-0.5 text-xs font-medium text-brand-sage">
+                      {RESTAURANT_SUBTITLE} · طاولة {tableCode}
+                    </p>
                   </div>
                 </div>
               </section>
@@ -1087,7 +1019,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                 role="log"
                 aria-live="polite"
                 aria-label="محادثة النادل الذكي"
-                className="space-y-4 pb-2"
+                className="space-y-3.5 pb-2"
               >
                 {messages.map((msg) => {
                   const isUser = msg.role === "user";
@@ -1099,24 +1031,24 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                       }`}
                     >
                       <div
-                        className={`max-w-[90%] px-4 py-3.5 text-sm leading-[1.8] text-brand-dark backdrop-blur-md ${
+                        className={`max-w-[90%] px-4 py-3.5 text-sm leading-[1.8] text-brand-dark ${
                           isUser
-                            ? "rounded-[20px] rounded-tr-[6px] border border-[#b9934c]/70 bg-gradient-to-br from-[#f6efe0] to-[#ece0c8] shadow-[0_10px_26px_rgba(14,10,6,0.2)]"
-                            : "rounded-[20px] rounded-tl-[6px] border border-[#c8a055]/60 bg-[#fffdf9]/96 shadow-[0_10px_28px_rgba(14,10,6,0.22)]"
+                            ? "rounded-[20px] rounded-tr-[6px] border border-[#c8a055]/65 bg-gradient-to-br from-[#f2e4c8] to-[#e7d4b0] shadow-[0_6px_18px_rgba(140,104,45,0.12)]"
+                            : "rounded-[20px] rounded-tl-[6px] border border-[#dfd2b8] bg-white/95 shadow-[0_6px_20px_rgba(20,16,10,0.06)]"
                         }`}
                       >
                         <div className="mb-1.5 flex items-center justify-between gap-3">
                           <span className="flex items-center gap-1.5 text-[11px] font-bold text-[#7c5e25]">
                             {isUser ? (
                               <>
-                                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-brand-dark text-[9px] text-white">
+                                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#1a140e] text-[9px] text-[#f2d48e]">
                                   {tableCode}
                                 </span>
                                 <span>طاولة {tableCode}</span>
                               </>
                             ) : (
                               <>
-                                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#b9934c]/60 bg-brand-gold-soft">
+                                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#c8a055]/65 bg-[#faf1dd]">
                                   <Sparkles
                                     className="h-3 w-3 text-[#9a752e]"
                                     aria-hidden="true"
@@ -1126,7 +1058,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                               </>
                             )}
                           </span>
-                          <span className="text-[10px] font-medium text-brand-sage/85">
+                          <span className="text-[10px] font-medium text-brand-sage/80">
                             {formatMessageTime(msg.timestamp)}
                           </span>
                         </div>
@@ -1136,14 +1068,14 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                         </p>
 
                         {msg.cartActions && msg.cartActions.length > 0 ? (
-                          <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-[#b9934c]/20 pt-2.5">
+                          <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-[#c8a055]/25 pt-2.5">
                             {msg.cartActions.map((act, idx) => (
                               <span
                                 key={`${act.item.id}-${idx}`}
-                                className="inline-flex items-center gap-1.5 rounded-pill border border-[#b9934c]/55 bg-brand-gold-soft px-3 py-1 text-[11px] font-bold text-brand-dark"
+                                className="inline-flex items-center gap-1.5 rounded-pill border border-[#c8a055]/55 bg-[#fbf3e1] px-3 py-1 text-[11px] font-bold text-brand-dark"
                               >
                                 <Check
-                                  className="h-3.5 w-3.5 text-emerald-800"
+                                  className="h-3.5 w-3.5 text-emerald-700"
                                   aria-hidden="true"
                                 />
                                 أُضيف للسلة: {act.item.name}
@@ -1154,7 +1086,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                         ) : null}
 
                         {msg.serviceTag ? (
-                          <div className="mt-2.5 rounded-[12px] border border-[#b9934c]/50 bg-brand-gold-soft/90 px-3 py-2 text-[11px] font-bold text-brand-dark">
+                          <div className="mt-2.5 rounded-[12px] border border-[#c8a055]/50 bg-[#fbf3e1] px-3 py-2 text-[11px] font-bold text-brand-dark">
                             ✦ {msg.serviceTag}
                           </div>
                         ) : null}
@@ -1205,7 +1137,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
 
                       {msg.suggestedItems && msg.suggestedItems.length > 0 ? (
                         <div className="mt-2.5 w-full space-y-2">
-                          <p className="px-1 text-[11px] font-bold text-[#f3dfb4] drop-shadow-sm">
+                          <p className="px-1 text-[11px] font-bold text-[#7c5e25]">
                             ✦ اختر وأضف بضغطة واحدة
                           </p>
                           {msg.suggestedItems.map((suggested) => {
@@ -1231,9 +1163,9 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                   <div className="chat-msg-enter flex items-end justify-end">
                     <div
                       aria-label="النادل الخاص يكتب الآن"
-                      className="flex items-center gap-2.5 rounded-[20px] rounded-tl-[6px] border border-[#c8a055]/60 bg-[#fffdf9]/95 px-4 py-3 shadow-[0_8px_24px_rgba(14,10,6,0.2)] backdrop-blur-md"
+                      className="flex items-center gap-2.5 rounded-[20px] rounded-tl-[6px] border border-[#dfd2b8] bg-white/95 px-4 py-3 shadow-[0_6px_18px_rgba(20,16,10,0.06)]"
                     >
-                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#b9934c]/60 bg-brand-gold-soft">
+                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#c8a055]/60 bg-[#faf1dd]">
                         <Sparkles
                           className="h-3 w-3 text-[#9a752e]"
                           aria-hidden="true"
@@ -1269,17 +1201,17 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
           )}
         </div>
 
-        {/* Soft Floating Luxury Bottom Composer Dock */}
+        {/* Soft Floating Champagne-Pearl Bottom Composer Dock */}
         {viewMode === "chat" ? (
-          <div className="z-20 shrink-0 border-t border-[#b9934c]/40 bg-brand-surface/96 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-10px_28px_rgba(14,10,6,0.12)] backdrop-blur-md">
+          <div className="z-20 shrink-0 border-t border-[#c8a055]/40 bg-[#fcf8f0]/96 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-8px_24px_rgba(120,90,40,0.08)] backdrop-blur-md">
               {cartCount > 0 ? (
-                <div className="mb-2.5 flex items-center justify-between gap-2 rounded-[16px] border border-[#b9934c]/65 bg-gradient-to-l from-[#f7efe0] to-[#efe3cb] px-3.5 py-2 shadow-sm">
+                <div className="mb-2.5 flex items-center justify-between gap-2 rounded-[16px] border border-[#c8a055]/65 bg-gradient-to-l from-[#1c1610] to-[#261e15] px-3.5 py-2 text-[#faf3e6] shadow-sm">
                   <button
                     type="button"
                     onClick={() => setIsCartOpen(true)}
-                    className="min-h-[44px] flex-1 text-right text-xs font-bold text-brand-dark"
+                    className="min-h-[42px] flex-1 text-right text-xs font-bold text-[#f2d48e]"
                   >
-                    <span className="ml-1.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-brand-dark px-1.5 text-[11px] text-white">
+                    <span className="ml-1.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#e6c378] px-1.5 text-[11px] font-bold text-[#141414]">
                       {cartCount}
                     </span>
                     طلبكم بالسلة · {cartTotal} {CURRENCY_LABEL}
@@ -1288,7 +1220,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                     type="button"
                     disabled={isSubmittingOrder}
                     onClick={() => void submitOrderNow(cart, orderNotes)}
-                    className="btn-luxury min-h-[44px] shrink-0 rounded-[12px] px-4 py-2 text-xs font-bold disabled:opacity-60"
+                    className="btn-luxury min-h-[42px] shrink-0 rounded-[12px] px-4 py-2 text-xs font-bold disabled:opacity-60"
                   >
                     إرسال الطلب للكابتن ✓
                   </button>
@@ -1356,7 +1288,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                   e.preventDefault();
                   void handleSendText(inputValue);
                 }}
-                className="flex items-center gap-1.5 rounded-[20px] border border-[#b9934c]/55 bg-white p-1.5 shadow-sm transition focus-within:border-brand-dark focus-within:ring-2 focus-within:ring-[#b9934c]/25"
+                className="flex items-center gap-1.5 rounded-[22px] border border-[#c8a055]/60 bg-white p-1.5 shadow-[0_4px_14px_rgba(120,90,40,0.08)] transition focus-within:border-[#8f6d2e] focus-within:ring-2 focus-within:ring-[#c8a055]/25"
               >
                 <label htmlFor="chat-input" className="sr-only">
                   اكتب طلبك أو سؤالك للنادل الذكي
@@ -1368,7 +1300,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                   data-active={isListening}
                   aria-label={isListening ? "إيقاف التسجيل الصوتي" : "التحدث للنادل الذكي"}
                   aria-pressed={isListening}
-                  className={`inline-flex min-h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[14px] transition disabled:opacity-50 ${
+                  className={`inline-flex min-h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full transition disabled:opacity-50 ${
                     isListening
                       ? "border border-red-600 bg-red-600 text-white shadow-sm"
                       : "btn-luxury"
@@ -1395,10 +1327,32 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                   className="min-h-[44px] min-w-0 flex-1 bg-transparent px-2 text-base text-brand-dark placeholder:text-brand-sage/85 focus:outline-none sm:text-sm"
                 />
                 <button
+                  type="button"
+                  onClick={() => {
+                    setVoiceOutputEnabled((enabled) => {
+                      const next = !enabled;
+                      if (!next && typeof window !== "undefined" && "speechSynthesis" in window) {
+                        window.speechSynthesis.cancel();
+                      }
+                      return next;
+                    });
+                  }}
+                  aria-label={voiceOutputEnabled ? "كتم صوت ردود النادل" : "تشغيل صوت ردود النادل"}
+                  aria-pressed={voiceOutputEnabled}
+                  className="btn-luxury inline-flex min-h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full"
+                  title={voiceOutputEnabled ? "الصوت مفعل (اضغط للكتم)" : "الصوت مكتوم (اضغط للتشغيل)"}
+                >
+                  {voiceOutputEnabled ? (
+                    <Volume2 className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <VolumeX className="h-4 w-4 opacity-55" aria-hidden="true" />
+                  )}
+                </button>
+                <button
                   type="submit"
                   disabled={!inputValue.trim() || isBotTyping}
                   aria-label="إرسال الرسالة"
-                  className="btn-luxury inline-flex min-h-[44px] min-w-[64px] shrink-0 items-center justify-center gap-1.5 rounded-[14px] px-4 text-xs font-bold shadow-sm disabled:opacity-45"
+                  className="btn-luxury inline-flex min-h-[44px] min-w-[64px] shrink-0 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold shadow-sm disabled:opacity-45"
                 >
                   <Send className="h-4 w-4" aria-hidden="true" />
                   <span>إرسال</span>

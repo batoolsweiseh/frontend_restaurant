@@ -3,6 +3,7 @@ import { RESTAURANT_NAME, RESTAURANT_NAME_EN } from "@/lib/constants";
 
 interface BrandTitleProps {
   compact?: boolean;
+  dark?: boolean;
 }
 
 export function BaronEmblem({ className = "h-10 w-10" }: { className?: string }) {
@@ -76,23 +77,27 @@ export function BaronSectionDivider({
   );
 }
 
-export function BrandTitle({ compact = false }: BrandTitleProps) {
+export function BrandTitle({ compact = false, dark = false }: BrandTitleProps) {
   return (
-    <span className="inline-flex items-center gap-2.5 text-brand-dark">
+    <span
+      className={`inline-flex items-center gap-2.5 ${
+        dark ? "text-[#f2d48e]" : "text-brand-dark"
+      }`}
+    >
       <BaronEmblem className={compact ? "h-9 w-9" : "h-11 w-11"} />
       <span className="inline-flex flex-col leading-tight">
         <span
-          className={`luxury-italic font-bold tracking-wide text-brand-dark ${
-            compact ? "text-base" : "text-lg sm:text-xl"
-          }`}
+          className={`luxury-italic font-bold tracking-wide ${
+            dark ? "text-[#f2d48e]" : "text-brand-dark"
+          } ${compact ? "text-base" : "text-lg sm:text-xl"}`}
         >
           {RESTAURANT_NAME}
         </span>
         <span
           dir="ltr"
-          className={`luxury-italic font-semibold tracking-[0.08em] text-brand-dark/80 ${
-            compact ? "text-[11px]" : "text-xs sm:text-sm"
-          }`}
+          className={`luxury-italic font-semibold tracking-[0.08em] ${
+            dark ? "text-[#dfd0b2]" : "text-brand-dark/80"
+          } ${compact ? "text-[11px]" : "text-xs sm:text-sm"}`}
         >
           {RESTAURANT_NAME_EN}
         </span>
