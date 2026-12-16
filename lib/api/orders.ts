@@ -31,8 +31,11 @@ export async function getOrderById(orderId: string): Promise<Order | null> {
 export async function getLatestOrderForTable(
   tableCode: string
 ): Promise<Order | null> {
-  const orders = await getOrders();
-  return orders.find((o) => o.tableCode === tableCode) ?? null;
+  const snapshot = await fetchSharedSnapshot();
+  const sorted = [...snapshot.orders].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+  return sorted.find((o) => o.tableCode === tableCode) ?? null;
 }
 
 export async function getCaptainOrders(): Promise<Order[]> {

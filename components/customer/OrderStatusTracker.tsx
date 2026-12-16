@@ -82,15 +82,20 @@ export function OrderStatusTracker({
             ) : (
               <Clock className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            {STEPS[currentIndex].label}
+            {order.approvalStatus === "pending"
+              ? "بانتظار الكابتن"
+              : STEPS[currentIndex].label}
           </span>
         </div>
 
         {/* Luxury 3-step timeline */}
         <div className="mt-5 grid grid-cols-3 gap-2.5">
           {STEPS.map((step, index) => {
-            const isDone = index < currentIndex || order.status === "ready";
-            const isCurrent = index === currentIndex;
+            const isDone =
+              order.approvalStatus !== "pending" &&
+              (index < currentIndex || order.status === "ready");
+            const isCurrent =
+              order.approvalStatus !== "pending" && index === currentIndex;
             return (
               <div key={step.key} className="text-center">
                 <div
@@ -120,7 +125,9 @@ export function OrderStatusTracker({
         </div>
 
         <p className="mt-3.5 rounded-[12px] border border-[#b9934c]/25 bg-brand-gold-soft/45 px-3.5 py-2.5 text-center text-xs font-medium text-brand-dark">
-          {STEPS[currentIndex].description}
+          {order.approvalStatus === "pending"
+            ? "وصل طلبكم للكابتن للمراجعة، وفور موافقته سيبدأ المطبخ والبار بالتحضير مباشرة"
+            : STEPS[currentIndex].description}
         </p>
 
         {/* Order items */}

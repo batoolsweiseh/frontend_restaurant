@@ -119,6 +119,13 @@ const STATUS_LABEL: Record<Order["status"], string> = {
   ready: "جاهز للتقديم",
 };
 
+function getOrderBadgeText(order: Order): string {
+  if (order.approvalStatus === "pending") {
+    return "بانتظار موافقة الكابتن";
+  }
+  return STATUS_LABEL[order.status];
+}
+
 function formatMessageTime(iso: string): string {
   try {
     return new Date(iso).toLocaleTimeString("ar-EG", {
@@ -182,10 +189,13 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       setMenu(menuList);
       setMessages(initialChat);
       setLoadError(null);
-      if (latestOrder) {
+      if (latestOrder && latestOrder.status !== "ready") {
         setActiveOrder(latestOrder);
         const fb = await getFeedbackForOrder(latestOrder.id);
         setOrderFeedback(fb);
+      } else {
+        setActiveOrder(null);
+        setOrderFeedback(null);
       }
     } catch (err) {
       setLoadError(
@@ -215,25 +225,15 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
         setMenu(menuList);
         setMessages(initialChat);
         setLoadError(null);
-        if (latestOrder) {
+        if (latestOrder && latestOrder.status !== "ready") {
           setActiveOrder(latestOrder);
           const fb = await getFeedbackForOrder(latestOrder.id);
           if (!cancelled) {
             setOrderFeedback(fb);
-            if (latestOrder.status === "ready" && !fb) {
-              readyNotifiedOrderIdsRef.current.add(latestOrder.id);
-              setMessages((prev) => [
-                ...prev,
-                {
-                  id: `bot-ready-${latestOrder.id}`,
-                  role: "bot",
-                  text: `صحتين وهناء! طلبكم #${latestOrder.orderNumber} جاهز للتقديم ✦\nمنستنّى تقييمكم للأكل والخدمة في ${RESTAURANT_FULL_NAME} — كم نجمة بتعطونا اليوم؟ ⭐`,
-                  timestamp: new Date().toISOString(),
-                  requestFeedbackForOrderId: latestOrder.id,
-                },
-              ]);
-            }
           }
+        } else {
+          setActiveOrder(null);
+          setOrderFeedback(null);
         }
       } catch (err) {
         if (cancelled) return;
@@ -264,6 +264,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
           const fb = await getFeedbackForOrder(refreshedOrder.id);
           setOrderFeedback(fb);
           if (
+            refreshedOrder.approvalStatus !== "pending" &&
             refreshedOrder.status === "ready" &&
             !fb &&
             !readyNotifiedOrderIdsRef.current.has(refreshedOrder.id)
@@ -944,7 +945,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
               >
                 <span className="flex items-center gap-1.5">
                   <Clock className="h-4 w-4 text-[#e6c378]" aria-hidden="true" />
-                  طلبكم #{activeOrder.orderNumber} · {STATUS_LABEL[activeOrder.status]}
+                  طلبكم #{activeOrder.orderNumber} · {getOrderBadgeText(activeOrder)}
                 </span>
                 <span className="text-[#e6c378] underline">متابعة الحالة ←</span>
               </button>
@@ -1098,7 +1099,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                             className="btn-luxury mt-3 flex min-h-[44px] w-full items-center justify-between rounded-[14px] px-3.5 py-2 text-xs font-bold"
                           >
                             <span>
-                              حالة الطلب الآن: {STATUS_LABEL[activeOrder.status]}
+                              حالة الطلب الآن: {getOrderBadgeText(activeOrder)}
                             </span>
                             <span className="underline">التفاصيل ←</span>
                           </button>

@@ -37,6 +37,9 @@ function normalizeText(text: string): string {
 const COLLOQUIAL_REPLACEMENTS: [RegExp, string][] = [
   [/\bجاج\b/g, "دجاج"],
   [/\bجج\b/g, "دجاج"],
+  [/\bفهتيا\b/g, "فاهيتا"],
+  [/\bفاهتيه\b/g, "فاهيتا"],
+  [/\bفاهتيها\b/g, "فاهيتا"],
   [/\bمنءوشه\b/g, "منقوشه"],
   [/\bمنؤوشه\b/g, "منقوشه"],
   [/\bمنئوشه\b/g, "منقوشه"],
@@ -280,28 +283,30 @@ function isFuzzyWordMatch(queryWord: string, itemWord: string): boolean {
 
   const maxLen = Math.max(qFolded.length, iFolded.length);
   const minLen = Math.min(qFolded.length, iFolded.length);
-  if (minLen < 3) return false;
+  if (minLen < 4) return false;
 
   const rawDist = damerauLevenshtein(qFolded, iFolded);
 
-  if (minLen === 3) {
-    return qFolded[0] === iFolded[0] && rawDist <= 1;
+  // Allow 1 typo/swap on words of length 4+ (requiring same first consonant on short 4-5 letter words)
+  if (rawDist === 1) {
+    return maxLen >= 6 || qFolded[0] === iFolded[0];
   }
 
+  // Allow consonant-skeleton match ONLY when consonants are identical in order (e.g. "فهتيا" -> "فاهيتا", "بتزا" -> "بيتزا")
   const qSkel = compactForFuzzyMatch(queryWord);
   const iSkel = compactForFuzzyMatch(itemWord);
-  if (qSkel.length >= 3 && iSkel.length >= 3) {
-    const skelDist = damerauLevenshtein(qSkel, iSkel);
-    if (skelDist === 0 && Math.abs(qFolded.length - iFolded.length) <= 3) {
-      return true;
-    }
-    if (skelDist <= 1 && rawDist <= (maxLen >= 6 ? 3 : 2)) {
-      return true;
-    }
+  if (
+    qSkel.length >= 3 &&
+    iSkel.length >= 3 &&
+    qSkel === iSkel &&
+    qFolded[0] === iFolded[0] &&
+    rawDist <= 2
+  ) {
+    return true;
   }
 
-  const rawLimit = maxLen >= 7 ? 2 : 1;
-  return rawDist <= rawLimit;
+  // Allow 2 edits only on long words (8+ characters, e.g. "ساندويشات", "كابتشينو")
+  return maxLen >= 8 && rawDist <= 2 && qFolded[0] === iFolded[0];
 }
 
 function tokenizeQuery(q: string): string[] {
@@ -440,15 +445,17 @@ function scoreItemMatch(item: MenuItem, q: string, tokens: string[]): number {
   const matchedWords = exactWords + fuzzyWords;
   if (matchedWords === 0) return 0;
 
+  // Give exact word matches >= 68, while pure-fuzzy matches stay at <= 62 so exact dish/ingredient hits always take priority
   if (matchedWords === tokens.length) {
-    return 68 + exactWords * 2 - Math.max(0, itemWords.length - matchedWords) * 5;
+    const base = exactWords === tokens.length ? 68 : 60;
+    return base + exactWords * 2 - Math.max(0, itemWords.length - matchedWords) * 4;
   }
 
   if (matchedWords >= 2) {
     return 35 + matchedWords * 6 + exactWords * 2;
   }
 
-  return exactWords > 0 ? 20 : 18;
+  return exactWords > 0 ? 22 : 16;
 }
 
 const CATEGORY_ALIASES: { category: string; keywords: string[] }[] = [
@@ -722,20 +729,39 @@ export function buildPairingFollowUpMessage(
   };
 }
 
+function hasExactWordOrPhraseHit(item: MenuItem, tokens: string[]): boolean {
+  if (tokens.length === 0) return false;
+  const hay = normalizeText(`${item.name} ${item.description} ${item.options ?? ""}`);
+  const hayWords = new Set(hay.split(" ").map(stripAl).filter((w) => w.length >= 2));
+  return tokens.every(
+    (t) => hayWords.has(t) || (t.length >= 4 && hay.includes(t))
+  );
+}
+
 function scoreVoiceHypothesis(transcript: string, menu: MenuItem[]): number {
   const rawNorm = normalizeText(transcript);
   if (!rawNorm) return -1;
   const q = applyColloquialMap(rawNorm);
   const tokens = tokenizeQuery(q);
 
-  let bestScore = 0;
+  let bestExactScore = 0;
   for (const item of menu) {
-    const s = scoreItemMatch(item, q, tokens);
-    if (s > bestScore) bestScore = s;
+    const nameNorm = normalizeText(item.name);
+    const nameNoAl = nameNorm.split(" ").map(stripAl).join(" ");
+    const enNorm = item.nameEn ? normalizeText(item.nameEn) : "";
+    const qNoAl = q.split(" ").map(stripAl).join(" ");
+
+    if (q === nameNorm || qNoAl === nameNoAl || (enNorm && q === enNorm)) {
+      bestExactScore = Math.max(bestExactScore, 100);
+    } else if (nameNorm.length >= 4 && (q.includes(nameNorm) || qNoAl.includes(nameNoAl))) {
+      bestExactScore = Math.max(bestExactScore, 88);
+    } else if (tokens.length > 0 && hasExactWordOrPhraseHit(item, tokens)) {
+      bestExactScore = Math.max(bestExactScore, 78);
+    }
   }
 
   if (findMatchingCategories(q, tokens).length > 0) {
-    bestScore = Math.max(bestScore, 58);
+    bestExactScore = Math.max(bestExactScore, 75);
   }
   if (
     q.includes("فحم") ||
@@ -745,9 +771,9 @@ function scoreVoiceHypothesis(transcript: string, menu: MenuItem[]): number {
     q.includes("موجود") ||
     q.includes("اكد الطلب")
   ) {
-    bestScore = Math.max(bestScore, 65);
+    bestExactScore = Math.max(bestExactScore, 75);
   }
-  return bestScore;
+  return bestExactScore;
 }
 
 export function pickBestVoiceTranscript(
@@ -757,12 +783,19 @@ export function pickBestVoiceTranscript(
   const cleaned = alternatives.map((a) => a.trim()).filter(Boolean);
   if (cleaned.length <= 1) return cleaned[0] ?? "";
 
-  let bestText = cleaned[0];
-  let bestScore = scoreVoiceHypothesis(cleaned[0], menu);
+  const primary = cleaned[0];
+  const primaryScore = scoreVoiceHypothesis(primary, menu);
+  // Keep the browser's primary acoustic transcript if it already matches any exact menu item, ingredient, or intent
+  if (primaryScore >= 75) {
+    return primary;
+  }
+
+  let bestText = primary;
+  let bestScore = primaryScore;
 
   for (let i = 1; i < cleaned.length; i += 1) {
     const score = scoreVoiceHypothesis(cleaned[i], menu);
-    if (score > bestScore + 4) {
+    if (score >= 75 && score > bestScore + 5) {
       bestScore = score;
       bestText = cleaned[i];
     }
@@ -1162,8 +1195,12 @@ export function generateBotReply(
   const matchedCategories = findMatchingCategories(q, tokens);
 
   if (isAvailabilityCheck && tokens.length > 0 && matchedCategories.length === 0) {
-    // Case A: Exact or strong dish match found by name
-    if (top && top.score >= 55) {
+    const exactIngredientHits = availableItems.filter((m) =>
+      hasExactWordOrPhraseHit(m, tokens)
+    );
+
+    // Case A1: Exact or very strong standalone dish match (exact name/words, score >= 68)
+    if (top && top.score >= 68) {
       const item = top.item;
       if (!item.available) {
         const alt = availableItems.find((m) => m.category === item.category);
@@ -1202,17 +1239,9 @@ export function generateBotReply(
       };
     }
 
-    // Case B: Not a standalone dish, check if it exists inside descriptions/ingredients (e.g. "موجود فلافل؟" -> inside إفطار فلسطيني)
-    const ingredientHits = availableItems.filter((m) => {
-      const hay = normalizeText(`${m.name} ${m.description} ${m.options ?? ""}`);
-      const hayWords = hay.split(" ").map(stripAl).filter((w) => w.length >= 2);
-      return tokens.every(
-        (t) => hay.includes(t) || hayWords.some((hw) => isFuzzyWordMatch(t, hw))
-      );
-    });
-
-    if (ingredientHits.length > 0) {
-      const first = ingredientHits[0];
+    // Case B: Exact match inside dish descriptions/ingredients (e.g. "في فلافل؟" -> inside إفطار فلسطيني)
+    if (exactIngredientHits.length > 0) {
+      const first = exactIngredientHits[0];
       const searchWord = tokens.join(" ");
       return {
         id: `bot-${Date.now()}`,
@@ -1221,8 +1250,48 @@ export function generateBotReply(
           first.options ? ` · ${first.options}` : ""
         }) — تحبوا تطلبوه أو تشوفوه؟`,
         timestamp: new Date().toISOString(),
-        suggestedItems: ingredientHits.slice(0, 3),
+        suggestedItems: exactIngredientHits.slice(0, 3),
         quickReplies: [`بدي ${first.name}`, "شو المشهور؟"],
+      };
+    }
+
+    // Case A2: Fuzzy dish name match when no exact dish or ingredient exists (e.g. "في فهتيا؟" -> فاهيتا الدجاج)
+    if (top && top.score >= 55) {
+      const item = top.item;
+      if (!item.available) {
+        const alt = availableItems.find((m) => m.category === item.category);
+        return {
+          id: `bot-${Date.now()}`,
+          role: "bot",
+          text: `لأ والله، حالياً «${item.name}» مش متوفر.${
+            alt ? ` بس عنا «${alt.name}» (${alt.price} ${CURRENCY_LABEL}) متوفر الآن، تحبوا أضيفه؟` : ""
+          }`,
+          timestamp: new Date().toISOString(),
+          suggestedItems: alt ? [alt] : [item],
+          quickReplies: alt ? [`بدي ${alt.name}`, "شو المشهور؟"] : ["شو المشهور؟"],
+        };
+      }
+
+      if (item.needsPriceCheck) {
+        return {
+          id: `bot-${Date.now()}`,
+          role: "bot",
+          text: `آه موجود «${item.name}» (${item.description})، بس سعره مش محدد بالمنيو المطبوع وبنأكّده لكم من المطعم قبل التثبيت ✦`,
+          timestamp: new Date().toISOString(),
+          suggestedItems: [item],
+          quickReplies: ["دجاج البارون", "تشيكن روزيه"],
+        };
+      }
+
+      return {
+        id: `bot-${Date.now()}`,
+        role: "bot",
+        text: `آه موجود! عنا «${item.name}» بـ ${item.price} ${CURRENCY_LABEL}${
+          item.options ? ` (${item.options})` : ""
+        } ✓ تحب أضيفلك واحد عالطلب؟`,
+        timestamp: new Date().toISOString(),
+        suggestedItems: [item],
+        quickReplies: [`بدي ${item.name}`, "لأ شكراً، شو المشهور؟"],
       };
     }
 
@@ -1528,17 +1597,23 @@ export function generateBotReply(
     };
   }
 
-  // 11. Ingredient / Keyword Search across all 282 items (also tolerates scrambled spelling)
+  // 11. Ingredient / Keyword Search across all 282 items (exact first, then fuzzy)
   if (tokens.length > 0) {
-    const ingredientMatches = availableItems
-      .filter((m) => {
-        const hay = normalizeText(`${m.name} ${m.description} ${m.category} ${m.options ?? ""}`);
-        const hayWords = hay.split(" ").map(stripAl).filter((w) => w.length >= 2);
-        return tokens.every(
-          (t) => hay.includes(t) || hayWords.some((hw) => isFuzzyWordMatch(t, hw))
-        );
-      })
+    const exactIngredientMatches = availableItems
+      .filter((m) => hasExactWordOrPhraseHit(m, tokens))
       .slice(0, 5);
+    const ingredientMatches =
+      exactIngredientMatches.length > 0
+        ? exactIngredientMatches
+        : availableItems
+            .filter((m) => {
+              const hay = normalizeText(`${m.name} ${m.description} ${m.category} ${m.options ?? ""}`);
+              const hayWords = hay.split(" ").map(stripAl).filter((w) => w.length >= 2);
+              return tokens.every(
+                (t) => hay.includes(t) || hayWords.some((hw) => isFuzzyWordMatch(t, hw))
+              );
+            })
+            .slice(0, 5);
 
     if (ingredientMatches.length > 0) {
       const searchWord = tokens.join(" ");
