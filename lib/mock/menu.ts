@@ -54,15 +54,37 @@ const POPULAR_IDS = new Set([
   150, 162, 167, 189, 207, 223, 229, 241, 253, 282,
 ]);
 
-const SIGNATURE_PHOTOS: Record<number, string> = {
-  1: "/brand/dish-breakfast.jpg",
-  2: "/brand/dish-breakfast.jpg",
-  39: "/brand/dish-fajita.jpg",
-  101: "/brand/dish-baron.jpg",
-  107: "/brand/dish-baron.jpg",
-  150: "/brand/dish-grill.jpg",
-  223: "/brand/dish-drinks.jpg",
-  229: "/brand/dish-drinks.jpg",
+const CATEGORY_PHOTO: Partial<Record<string, string>> = {
+  "الافطارات": "/brand/dish-breakfast.jpg",
+  "القلايات": "/brand/dish-breakfast.jpg",
+  "صاجيات": "/brand/dish-breakfast.jpg",
+  "طابون البارون": "/brand/dish-breakfast.jpg",
+  "مقبلات باردة": "/brand/dish-breakfast.jpg",
+  "بيتزا البارون": "/brand/dish-pizza.jpg",
+  "ساندويشات دجاج": "/brand/dish-fajita.jpg",
+  "ساندويشات اللحوم": "/brand/dish-fajita.jpg",
+  "المقبلات الساخنة": "/brand/dish-fajita.jpg",
+  "سلطات البارون": "/brand/dish-salad.jpg",
+  "الوجبات الرئيسية": "/brand/dish-baron.jpg",
+  "وجبات اللحوم": "/brand/dish-baron.jpg",
+  "الأسماك": "/brand/dish-baron.jpg",
+  "من إيطاليا": "/brand/dish-pasta.jpg",
+  "مكس جريل": "/brand/dish-grill.jpg",
+  "الحلويات": "/brand/dish-dessert.jpg",
+  "المشروبات الساخنة": "/brand/dish-coffee.jpg",
+  "عصائر فرش": "/brand/dish-drinks.jpg",
+  "عصائر طبيعية": "/brand/dish-drinks.jpg",
+  "كوكتيل البارون": "/brand/dish-drinks.jpg",
+  "موهيتو البارون": "/brand/dish-drinks.jpg",
+  "ميلك شيك": "/brand/dish-drinks.jpg",
+  "ماتشا البارون": "/brand/dish-healthy.jpg",
+  "مزيج الآيسات الفاخر": "/brand/dish-drinks.jpg",
+  "فرابيه": "/brand/dish-drinks.jpg",
+  "Velvet Magic": "/brand/dish-healthy.jpg",
+  "Healthy Drinks": "/brand/dish-healthy.jpg",
+  "الأراجيل الكلاسيكية": "/brand/dish-shisha.jpg",
+  "خلطات البارون": "/brand/dish-shisha.jpg",
+  "أرجيلة البارون الخاصة": "/brand/dish-shisha.jpg",
 };
 
 const RAW_MENU: RawRow[] = [
@@ -350,6 +372,19 @@ const RAW_MENU: RawRow[] = [
   [282, "أرجيلة البارون الخاصة", "أراجيل", "أرجيلة البارون", "Al Baron Shisha", 80, "اسأل المطعم عن المكونات", "", "الأراجيل"],
 ];
 
+export function resolveMenuItemImage(category: string, image?: string): string {
+  const trimmed = image?.trim() ?? "";
+  if (
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("data:")
+  ) {
+    return trimmed;
+  }
+  return CATEGORY_PHOTO[category] ?? (trimmed || CATEGORY_EMOJI[category] || "🍽️");
+}
+
 function mapStation(stationAr: "المطبخ" | "البار" | "الأراجيل"): Station {
   if (stationAr === "البار") return "bar";
   if (stationAr === "الأراجيل") return "shisha";
@@ -377,7 +412,7 @@ export const INITIAL_MENU_ITEMS: MenuItem[] = RAW_MENU.map(
       itemType,
       station: mapStation(stationAr),
       options: options || undefined,
-      image: SIGNATURE_PHOTOS[num] ?? CATEGORY_EMOJI[category] ?? "🍽️",
+      image: CATEGORY_PHOTO[category] ?? CATEGORY_EMOJI[category] ?? "🍽️",
       available: true,
       popular: POPULAR_IDS.has(num),
       healthy: isHealthy,

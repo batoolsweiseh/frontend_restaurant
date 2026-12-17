@@ -1,4 +1,4 @@
-import { INITIAL_MENU_ITEMS } from "@/lib/mock/menu";
+import { INITIAL_MENU_ITEMS, resolveMenuItemImage } from "@/lib/mock/menu";
 import {
   INITIAL_CHARCOAL_REQUESTS,
   INITIAL_FEEDBACKS,
@@ -125,6 +125,10 @@ export async function fetchSharedSnapshot(): Promise<SyncStoreSnapshot> {
   ) {
     throw new Error("استجابة باك اند المطعم غير مكتملة");
   }
+  data.menu = data.menu.map((item) => ({
+    ...item,
+    image: resolveMenuItemImage(item.category, item.image),
+  }));
   syncSnapshotToLocalStorage(data);
   return data;
 }

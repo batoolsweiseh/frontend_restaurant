@@ -26,7 +26,7 @@ export function ItemVisual({ image, alt, size = "md" }: ItemVisualProps) {
       <img
         src={image}
         alt={alt}
-        className={`${sizeClass} shrink-0 border border-brand-border bg-brand-muted object-cover`}
+        className={`${sizeClass} shrink-0 border border-[#dfd2b8] bg-brand-muted object-cover shadow-sm`}
       />
     );
   }

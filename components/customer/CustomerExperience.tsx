@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import {
   confirmOrder,
+  fetchTtsAudioUrl,
   getDrinkPairingForAddedItem,
   getFeedbackForOrder,
   getInitialChatMessages,
@@ -57,6 +58,19 @@ import { ItemVisual } from "@/components/ui/ItemVisual";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/StateViews";
 import { FeedbackCard } from "./FeedbackCard";
 import { MenuItemCard } from "./MenuItemCard";
+
+function createClientChatMessage(
+  role: ChatMessage["role"],
+  text: string,
+  prefix: string
+): ChatMessage {
+  return {
+    id: `${prefix}-${Date.now()}`,
+    role,
+    text,
+    timestamp: new Date().toISOString(),
+  };
+}
 import { OrderStatusTracker } from "./OrderStatusTracker";
 
 interface CustomerExperienceProps {
@@ -160,6 +174,9 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   const [isListening, setIsListening] = useState(false);
   const [voiceTip, setVoiceTip] = useState<string | null>(null);
   const [voiceOutputEnabled, setVoiceOutputEnabled] = useState(false);
+  const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(
+    null
+  );
   const [lastFailedMessage, setLastFailedMessage] = useState<string | null>(
     null
   );
@@ -197,6 +214,8 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   const toastTimerRef = useRef<number | null>(null);
   const latestInterimVoiceRef = useRef("");
   const voiceSentRef = useRef(false);
+  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const speechSeqRef = useRef(0);
 
   const showAddedFeedback = useCallback((itemName: string) => {
     setCartPopTick((t) => t + 1);
@@ -586,8 +605,42 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
     }
   }
 
-  function primeMobileSpeech() {
+  function stopVoicePlayback() {
+    speechSeqRef.current += 1;
+    setSpeakingMessageId(null);
+
+    if (audioPlayerRef.current) {
+      try {
+        audioPlayerRef.current.pause();
+        audioPlayerRef.current.currentTime = 0;
+      } catch {
+        // Ignore audio element reset errors
+      }
+    }
+
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore speechSynthesis cancel errors
+      }
+    }
+  }
+
+  function primeMobileSpeech() {
+    if (typeof window === "undefined") return;
+
+    if (!audioPlayerRef.current && typeof Audio !== "undefined") {
+      try {
+        const audio = new Audio();
+        audio.preload = "auto";
+        audioPlayerRef.current = audio;
+      } catch {
+        // Ignore Audio element warm-up errors
+      }
+    }
+
+    if ("speechSynthesis" in window) {
       try {
         window.speechSynthesis.getVoices();
       } catch {
@@ -596,26 +649,81 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
     }
   }
 
-  function speakText(text: string) {
-    if (!voiceOutputEnabled || typeof window === "undefined") return;
-    if (!("speechSynthesis" in window)) return;
+  async function speakText(
+    text: string,
+    options?: { force?: boolean; messageId?: string }
+  ) {
+    if (typeof window === "undefined") return;
+    if (!options?.force && !voiceOutputEnabled) return;
 
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = "ar-SA";
-      const arabicVoice = window.speechSynthesis
-        .getVoices()
-        .find((voice) => /^ar(?:-|$)/i.test(voice.lang));
-      if (arabicVoice) {
-        utterance.voice = arabicVoice;
+    stopVoicePlayback();
+    const seq = speechSeqRef.current;
+
+    const speakWithBrowserFallback = () => {
+      if (speechSeqRef.current !== seq || !("speechSynthesis" in window)) {
+        setSpeakingMessageId(null);
+        return;
       }
-      utterance.rate = 0.96;
-      utterance.pitch = 1;
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      // Non-blocking TTS fallback on restricted mobile WebViews
+
+      try {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = "ar-SA";
+        const arabicVoice = window.speechSynthesis
+          .getVoices()
+          .find((voice) => /^ar(?:-|$)/i.test(voice.lang));
+        if (arabicVoice) {
+          utterance.voice = arabicVoice;
+        }
+        utterance.rate = 0.96;
+        utterance.pitch = 1;
+        utterance.onend = () => {
+          if (speechSeqRef.current === seq) {
+            setSpeakingMessageId(null);
+          }
+        };
+        utterance.onerror = () => {
+          if (speechSeqRef.current === seq) {
+            setSpeakingMessageId(null);
+          }
+        };
+        setSpeakingMessageId(options?.messageId ?? "__auto__");
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        if (speechSeqRef.current === seq) {
+          setSpeakingMessageId(null);
+        }
+      }
+    };
+
+    const audioUrl = await fetchTtsAudioUrl(text);
+    if (speechSeqRef.current !== seq) return;
+
+    if (audioUrl && typeof Audio !== "undefined") {
+      try {
+        const player = audioPlayerRef.current ?? new Audio();
+        audioPlayerRef.current = player;
+        player.src = audioUrl;
+        player.currentTime = 0;
+        player.onended = () => {
+          if (speechSeqRef.current === seq) {
+            setSpeakingMessageId(null);
+          }
+        };
+        player.onerror = () => {
+          if (speechSeqRef.current === seq) {
+            speakWithBrowserFallback();
+          }
+        };
+        setSpeakingMessageId(options?.messageId ?? "__auto__");
+        await player.play();
+        return;
+      } catch {
+        // Autoplay or codec restriction on client — fall back to Web Speech
+      }
     }
+
+    speakWithBrowserFallback();
   }
 
   function focusKeyboardMicWithTip(tipMessage: string) {
@@ -769,10 +877,17 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   }
 
   useEffect(() => {
+    const seqRef = speechSeqRef;
+    const playerRef = audioPlayerRef;
     return () => {
+      seqRef.current += 1;
       recognitionRef.current?.abort();
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
+      }
+      if (playerRef.current) {
+        playerRef.current.pause();
+        playerRef.current.removeAttribute("src");
       }
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
@@ -796,12 +911,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
 
     let nextHistory = messages;
     if (appendUserBubble) {
-      const userMsg: ChatMessage = {
-        id: `user-${Date.now()}`,
-        role: "user",
-        text: trimmed,
-        timestamp: new Date().toISOString(),
-      };
+      const userMsg = createClientChatMessage("user", trimmed, "user");
       nextHistory = [...messages, userMsg];
       setMessages(nextHistory);
       setInputValue("");
@@ -1363,9 +1473,52 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                                 </>
                               )}
                             </span>
-                            <span className="text-[11px] font-medium text-brand-sage">
-                              {formatMessageTime(msg.timestamp)}
-                            </span>
+                            <div className="flex items-center gap-2">
+                              {!isUser ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (speakingMessageId === msg.id) {
+                                      stopVoicePlayback();
+                                      return;
+                                    }
+                                    primeMobileSpeech();
+                                    void speakText(msg.text, {
+                                      force: true,
+                                      messageId: msg.id,
+                                    });
+                                  }}
+                                  aria-label={
+                                    speakingMessageId === msg.id
+                                      ? "إيقاف صوت رسالة أبو سليم"
+                                      : "استمع لرسالة أبو سليم"
+                                  }
+                                  aria-pressed={speakingMessageId === msg.id}
+                                  className="btn-luxury inline-flex min-h-[30px] items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold"
+                                >
+                                  {speakingMessageId === msg.id ? (
+                                    <>
+                                      <VolumeX
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />
+                                      <span>إيقاف</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Volume2
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />
+                                      <span>استمع</span>
+                                    </>
+                                  )}
+                                </button>
+                              ) : null}
+                              <span className="text-[11px] font-medium text-brand-sage">
+                                {formatMessageTime(msg.timestamp)}
+                              </span>
+                            </div>
                           </div>
 
                           <p className="whitespace-pre-line text-[15px] leading-[1.85] text-brand-dark">
@@ -1601,17 +1754,13 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      setVoiceOutputEnabled((enabled) => {
-                        const next = !enabled;
-                        if (
-                          !next &&
-                          typeof window !== "undefined" &&
-                          "speechSynthesis" in window
-                        ) {
-                          window.speechSynthesis.cancel();
-                        }
-                        return next;
-                      });
+                      const next = !voiceOutputEnabled;
+                      setVoiceOutputEnabled(next);
+                      if (next) {
+                        primeMobileSpeech();
+                      } else {
+                        stopVoicePlayback();
+                      }
                     }}
                     aria-label={
                       voiceOutputEnabled

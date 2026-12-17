@@ -36,3 +36,4 @@ export {
   requestCharcoalService,
 } from "./shisha";
 export { addTable, deleteTable, getTableByCode, getTables } from "./tables";
+export { fetchTtsAudioUrl } from "./voice";

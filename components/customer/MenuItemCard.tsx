@@ -160,7 +160,15 @@ export function MenuItemCard({
         <ItemVisual
           image={item.image}
           alt={item.name}
-          size={item.image.startsWith("/") ? "lg" : compact ? "sm" : "md"}
+          size={
+            item.image.startsWith("/") || item.image.startsWith("http")
+              ? compact
+                ? "md"
+                : "lg"
+              : compact
+                ? "sm"
+                : "md"
+          }
         />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
