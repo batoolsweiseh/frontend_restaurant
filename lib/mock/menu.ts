@@ -372,16 +372,46 @@ const RAW_MENU: RawRow[] = [
   [282, "أرجيلة البارون الخاصة", "أراجيل", "أرجيلة البارون", "Al Baron Shisha", 80, "اسأل المطعم عن المكونات", "", "الأراجيل"],
 ];
 
-export function resolveMenuItemImage(category: string, image?: string): string {
+const SEEDED_MENU_COUNT = RAW_MENU.length;
+const LEGACY_GENERIC_PHOTO_RX = /^\/brand\/dish-[a-z]+\.jpg$/i;
+
+export function getSeededDishImagePath(itemId?: string): string | null {
+  if (!itemId) return null;
+  const match = /^menu-(\d+)$/.exec(itemId.trim());
+  if (!match) return null;
+  const num = Number(match[1]);
+  if (!Number.isInteger(num) || num < 1 || num > SEEDED_MENU_COUNT) {
+    return null;
+  }
+  return `/dishes/menu-${num}.jpg`;
+}
+
+export function resolveMenuItemImage(
+  category: string,
+  image?: string,
+  itemId?: string
+): string {
   const trimmed = image?.trim() ?? "";
-  if (
+  const isCustomImageUrl =
     trimmed.startsWith("http://") ||
     trimmed.startsWith("https://") ||
-    trimmed.startsWith("/") ||
-    trimmed.startsWith("data:")
-  ) {
+    trimmed.startsWith("data:") ||
+    trimmed.startsWith("/dishes/") ||
+    (trimmed.startsWith("/") && !LEGACY_GENERIC_PHOTO_RX.test(trimmed));
+
+  if (isCustomImageUrl) {
     return trimmed;
   }
+
+  const seededPath = getSeededDishImagePath(itemId);
+  if (seededPath) {
+    return seededPath;
+  }
+
+  if (trimmed.startsWith("/")) {
+    return trimmed;
+  }
+
   return CATEGORY_PHOTO[category] ?? (trimmed || CATEGORY_EMOJI[category] || "🍽️");
 }
 
@@ -412,7 +442,7 @@ export const INITIAL_MENU_ITEMS: MenuItem[] = RAW_MENU.map(
       itemType,
       station: mapStation(stationAr),
       options: options || undefined,
-      image: CATEGORY_PHOTO[category] ?? CATEGORY_EMOJI[category] ?? "🍽️",
+      image: `/dishes/menu-${num}.jpg`,
       available: true,
       popular: POPULAR_IDS.has(num),
       healthy: isHealthy,

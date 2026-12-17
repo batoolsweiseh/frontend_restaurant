@@ -127,7 +127,7 @@ export async function fetchSharedSnapshot(): Promise<SyncStoreSnapshot> {
   }
   data.menu = data.menu.map((item) => ({
     ...item,
-    image: resolveMenuItemImage(item.category, item.image),
+    image: resolveMenuItemImage(item.category, item.image, item.id),
   }));
   syncSnapshotToLocalStorage(data);
   return data;

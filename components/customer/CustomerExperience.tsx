@@ -377,11 +377,11 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
 
   const popularPhotoDishes = useMemo(() => {
     const entries: { id: string; tag: string; fallbackImg: string }[] = [
-      { id: "menu-39", tag: "الأكثر طلباً", fallbackImg: "/brand/dish-fajita.jpg" },
-      { id: "menu-150", tag: "مشاوي طازجة", fallbackImg: "/brand/dish-grill.jpg" },
-      { id: "menu-101", tag: "طبق الشيف", fallbackImg: "/brand/dish-baron.jpg" },
-      { id: "menu-1", tag: "فطور الصباح", fallbackImg: "/brand/dish-breakfast.jpg" },
-      { id: "menu-223", tag: "مشروب منعش", fallbackImg: "/brand/dish-drinks.jpg" },
+      { id: "menu-39", tag: "الأكثر طلباً", fallbackImg: "/dishes/menu-39.jpg" },
+      { id: "menu-150", tag: "مشاوي طازجة", fallbackImg: "/dishes/menu-150.jpg" },
+      { id: "menu-101", tag: "طبق الشيف", fallbackImg: "/dishes/menu-101.jpg" },
+      { id: "menu-1", tag: "فطور الصباح", fallbackImg: "/dishes/menu-1.jpg" },
+      { id: "menu-223", tag: "مشروب منعش", fallbackImg: "/dishes/menu-223.jpg" },
     ];
     return entries
       .filter((entry) => entry.id !== featuredTodayItem?.id)
@@ -1113,7 +1113,8 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={
-                        featuredTodayItem.image.startsWith("/")
+                        featuredTodayItem.image.startsWith("/") ||
+                        featuredTodayItem.image.startsWith("http")
                           ? featuredTodayItem.image
                           : "/brand/dish-baron.jpg"
                       }
