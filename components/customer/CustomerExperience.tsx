@@ -897,7 +897,14 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
       mediaStreamRef.current = stream;
       audioChunksRef.current = [];
       recorderCancelledRef.current = false;

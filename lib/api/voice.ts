@@ -115,6 +115,94 @@ function cleanMimeAndExt(mimeType: string): { mime: string; ext: string } {
   return { mime: "audio/webm", ext: "webm" };
 }
 
+function encodeNormalizedWav(samples: Float32Array, sampleRate: number): Blob {
+  let maxPeak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const abs = Math.abs(samples[i]);
+    if (abs > maxPeak) maxPeak = abs;
+  }
+
+  // Boost quiet laptop/mobile microphones so Whisper clearly hears Arabic speech
+  const gain =
+    maxPeak > 0.003 && maxPeak < 0.72 ? Math.min(10, 0.82 / maxPeak) : 1;
+
+  const dataByteLength = samples.length * 2;
+  const buffer = new ArrayBuffer(44 + dataByteLength);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + dataByteLength, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, dataByteLength, true);
+
+  let offset = 44;
+  for (let i = 0; i < samples.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i] * gain));
+    view.setInt16(
+      offset,
+      clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff,
+      true
+    );
+    offset += 2;
+  }
+
+  return new Blob([buffer], { type: "audio/wav" });
+}
+
+/**
+ * Decodes browser MediaRecorder audio into clean 16kHz mono volume-normalized PCM WAV
+ * so Whisper gets crisp audio without WebM/Opus or MP4 container quirks.
+ */
+async function convertToNormalizedWav(blob: Blob): Promise<Blob> {
+  if (typeof window === "undefined") return blob;
+  const AudioCtx =
+    window.AudioContext ??
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
+  if (!AudioCtx || typeof OfflineAudioContext === "undefined") {
+    return blob;
+  }
+
+  let ctx: AudioContext | null = null;
+  try {
+    ctx = new AudioCtx();
+    const rawBuffer = await blob.arrayBuffer();
+    const decoded = await ctx.decodeAudioData(rawBuffer.slice(0));
+    const targetRate = 16000;
+    const targetLength = Math.max(1, Math.ceil(decoded.duration * targetRate));
+    const offline = new OfflineAudioContext(1, targetLength, targetRate);
+    const source = offline.createBufferSource();
+    source.buffer = decoded;
+    source.connect(offline.destination);
+    source.start(0);
+    const rendered = await offline.startRendering();
+    return encodeNormalizedWav(rendered.getChannelData(0), targetRate);
+  } catch {
+    return blob;
+  } finally {
+    if (ctx) {
+      void ctx.close().catch(() => {
+        // Ignore decode AudioContext close errors
+      });
+    }
+  }
+}
+
 /**
  * Uploads a recorded voice clip to Groq Whisper (`POST /api/transcribe`) and returns the transcribed Arabic/English text.
  */
@@ -126,11 +214,12 @@ export async function transcribeVoiceAudio(
   }
 
   try {
-    const { mime, ext } = cleanMimeAndExt(audioBlob.type || "audio/webm");
+    const preparedBlob = await convertToNormalizedWav(audioBlob);
+    const { mime, ext } = cleanMimeAndExt(preparedBlob.type || "audio/webm");
     const uploadBlob =
-      audioBlob.type === mime
-        ? audioBlob
-        : new Blob([audioBlob], { type: mime });
+      preparedBlob.type === mime
+        ? preparedBlob
+        : new Blob([preparedBlob], { type: mime });
     const form = new FormData();
     form.append("file", uploadBlob, `voice.${ext}`);
 
