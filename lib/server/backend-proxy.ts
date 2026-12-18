@@ -132,6 +132,10 @@ export async function fetchBackendJson(
   const parsed = tryParseJson(rawBody);
   if (!parsed.valid) {
     const contentType = response.headers.get("Content-Type") ?? "unknown";
+    const titleMatch = rawBody.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const htmlTitle = titleMatch
+      ? titleMatch[1].replace(/\s+/g, " ").trim().slice(0, 80)
+      : "";
     console.error(
       `[backend-proxy] Expected JSON from ${url.origin}${url.pathname} (status ${response.status}, content-type ${contentType}), received non-JSON body starting with: ${rawBody.trim().slice(0, 80)}`
     );
@@ -140,7 +144,7 @@ export async function fetchBackendJson(
       response: NextResponse.json(
         {
           status: "error",
-          message: `استجابة باك اند المطعم غير صالحة (${response.status})؛ تأكد من تشغيل الباك اند وصحة BACKEND_API_URL`,
+          message: `استجابة باك اند المطعم غير صالحة (${response.status} من ${url.host}${htmlTitle ? ` — ${htmlTitle}` : ""})؛ تأكد من تشغيل الباك اند وصحة BACKEND_API_URL`,
         },
         { status: 502 }
       ),
