@@ -1,19 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
+import { fetchBackendJson, resolveBackendUrl } from "@/lib/server/backend-proxy";
 
-function getBackendBaseUrl(): string | null {
-  const configured = process.env.BACKEND_API_URL;
-  if (configured) return configured.replace(/\/+$/, "");
-  return process.env.NODE_ENV === "production" ? null : "http://localhost:3001";
+interface LoginResponseData {
+  data?: {
+    token?: unknown;
+    expiresIn?: unknown;
+    staff?: { role?: unknown } & Record<string, unknown>;
+  };
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const baseUrl = getBackendBaseUrl();
-  if (!baseUrl) {
-    return NextResponse.json(
-      { status: "error", message: "عنوان الباك اند غير مضبوط على الخادم" },
-      { status: 500 }
-    );
-  }
+  const target = resolveBackendUrl("/api/v1/auth/login");
+  if (!target.ok) return target.response;
 
   let payload: unknown;
   try {
@@ -25,40 +23,36 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     );
   }
 
-  try {
-    const response = await fetch(`${baseUrl}/api/v1/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      cache: "no-store",
-    });
-    const result = await response.json();
-    if (!response.ok) {
-      return NextResponse.json(result, { status: response.status });
-    }
+  const response = await fetchBackendJson(target.url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) return response.response;
 
-    const token = result?.data?.token;
-    const staff = result?.data?.staff;
-    if (typeof token !== "string" || !staff || typeof staff.role !== "string") {
-      return NextResponse.json(
-        { status: "error", message: "استجابة تسجيل الدخول من الباك اند غير صالحة" },
-        { status: 502 }
-      );
-    }
+  const result = (response.data ?? {}) as LoginResponseData;
+  if (response.status >= 400) {
+    return NextResponse.json(result, { status: response.status });
+  }
 
-    const nextResponse = NextResponse.json({ status: "success", data: { staff } });
-    nextResponse.cookies.set("staff_token", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: Number.isSafeInteger(result.data.expiresIn) ? result.data.expiresIn : 8 * 60 * 60,
-    });
-    return nextResponse;
-  } catch {
+  const token = result?.data?.token;
+  const staff = result?.data?.staff;
+  if (typeof token !== "string" || !staff || typeof staff.role !== "string") {
     return NextResponse.json(
-      { status: "error", message: "تعذر الاتصال بباك اند المطعم" },
+      { status: "error", message: "استجابة تسجيل الدخول من الباك اند غير صالحة" },
       { status: 502 }
     );
   }
+
+  const nextResponse = NextResponse.json({ status: "success", data: { staff } });
+  nextResponse.cookies.set("staff_token", token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: Number.isSafeInteger(result.data?.expiresIn)
+      ? (result.data?.expiresIn as number)
+      : 8 * 60 * 60,
+  });
+  return nextResponse;
 }

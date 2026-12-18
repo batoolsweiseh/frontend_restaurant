@@ -1,11 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-
-function getBackendBaseUrl(): string | null {
-  const configured = process.env.BACKEND_API_URL;
-  if (configured) return configured.replace(/\/+$/, "");
-  return process.env.NODE_ENV === "production" ? null : "http://localhost:3001";
-}
+import { fetchBackendJson, resolveBackendUrl } from "@/lib/server/backend-proxy";
 
 export async function GET(): Promise<NextResponse> {
   const token = (await cookies()).get("staff_token")?.value;
@@ -16,31 +11,19 @@ export async function GET(): Promise<NextResponse> {
     );
   }
 
-  const baseUrl = getBackendBaseUrl();
-  if (!baseUrl) {
-    return NextResponse.json(
-      { status: "error", message: "عنوان الباك اند غير مضبوط على الخادم" },
-      { status: 500 }
-    );
-  }
+  const target = resolveBackendUrl("/api/v1/auth/session");
+  if (!target.ok) return target.response;
 
-  try {
-    const response = await fetch(`${baseUrl}/api/v1/auth/session`, {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
-    const body = await response.text();
-    return new NextResponse(body, {
-      status: response.status,
-      headers: {
-        "Content-Type": response.headers.get("Content-Type") ?? "application/json",
-        "Cache-Control": "no-store",
-      },
-    });
-  } catch {
-    return NextResponse.json(
-      { status: "error", message: "تعذر الاتصال بباك اند المطعم" },
-      { status: 502 }
-    );
-  }
+  const result = await fetchBackendJson(target.url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!result.ok) return result.response;
+
+  return new NextResponse(result.rawBody, {
+    status: result.status,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    },
+  });
 }

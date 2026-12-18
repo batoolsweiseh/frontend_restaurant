@@ -8,6 +8,7 @@ import {
   fetchSharedSnapshot,
   postSharedSync,
 } from "./storage";
+import { parseApiJson } from "./http";
 
 export async function getOrders(station?: Station): Promise<Order[]> {
   const snapshot = await fetchSharedSnapshot();
@@ -40,8 +41,10 @@ export async function getLatestOrderForTable(
 
 export async function getCaptainOrders(): Promise<Order[]> {
   const res = await fetch("/api/sync?scope=staff", { cache: "no-store" });
-  const data = await res.json() as { orders?: Order[]; message?: string };
-  if (!res.ok) throw new Error(data.message || "تعذر تحميل طلبات الكابتن");
+  const data = await parseApiJson<{ orders?: Order[] }>(
+    res,
+    "تعذر تحميل طلبات الكابتن"
+  );
   return data.orders ?? [];
 }
 

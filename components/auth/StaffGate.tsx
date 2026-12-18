@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, ReactNode, useEffect, useState } from "react";
+import { parseApiJson } from "@/lib/api/http";
 import type { StaffRole } from "@/lib/types";
 
 interface StaffSession {
@@ -34,11 +35,11 @@ export function StaffGate({ allowedRoles, children }: StaffGateProps) {
     fetch("/api/auth/session", { cache: "no-store" })
       .then(async (response) => {
         if (response.status === 401) return null;
-        const result = await response.json();
-        if (!response.ok) {
-          throw new Error(result.message || "تعذر التحقق من جلسة الموظف");
-        }
-        return result.data.staff as StaffSession;
+        const result = await parseApiJson<{ data: { staff: StaffSession } }>(
+          response,
+          "تعذر التحقق من جلسة الموظف"
+        );
+        return result.data.staff;
       })
       .then((staff) => {
         if (!active) return;
@@ -67,11 +68,11 @@ export function StaffGate({ allowedRoles, children }: StaffGateProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.message || "تعذر تسجيل الدخول");
-      }
-      setSession(result.data.staff as StaffSession);
+      const result = await parseApiJson<{ data: { staff: StaffSession } }>(
+        response,
+        "تعذر تسجيل الدخول"
+      );
+      setSession(result.data.staff);
       setPassword("");
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : "تعذر تسجيل الدخول");

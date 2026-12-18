@@ -12,6 +12,7 @@ import {
   Order,
   TableInfo,
 } from "@/lib/types";
+import { parseApiJson } from "./http";
 
 const STORAGE_KEYS = {
   MENU: "smart_waiter_menu_v2",
@@ -97,6 +98,18 @@ export function syncSnapshotToLocalStorage(snapshot: SyncStoreSnapshot): void {
   }
 }
 
+const inFlightSnapshots = new Map<string, Promise<SyncStoreSnapshot>>();
+
+function extractCustomerTableCode(): string | undefined {
+  const rawTableCode = window.location.pathname.match(/^\/t\/([^/]+)/)?.[1];
+  if (!rawTableCode) return undefined;
+  try {
+    return decodeURIComponent(rawTableCode);
+  } catch {
+    return rawTableCode;
+  }
+}
+
 export async function fetchSharedSnapshot(): Promise<SyncStoreSnapshot> {
   if (!isBrowser()) {
     return {
@@ -108,29 +121,42 @@ export async function fetchSharedSnapshot(): Promise<SyncStoreSnapshot> {
       orderSeq: 102,
     };
   }
-  const tableCode = window.location.pathname.match(/^\/t\/([^/]+)/)?.[1];
+  const tableCode = extractCustomerTableCode();
   const query = tableCode
     ? `?scope=customer&tableCode=${encodeURIComponent(tableCode)}`
     : "";
-  const res = await fetch(`/api/sync${query}`, { cache: "no-store" });
-  const data = (await res.json()) as SyncStoreSnapshot & { message?: string };
-  if (!res.ok) {
-    throw new Error(data.message || `تعذر تحميل بيانات المطعم (${res.status})`);
+
+  const existing = inFlightSnapshots.get(query);
+  if (existing) {
+    return existing;
   }
-  if (
-    !Array.isArray(data.menu) ||
-    !Array.isArray(data.orders) ||
-    !Array.isArray(data.feedbacks) ||
-    !Array.isArray(data.tables)
-  ) {
-    throw new Error("استجابة باك اند المطعم غير مكتملة");
-  }
-  data.menu = data.menu.map((item) => ({
-    ...item,
-    image: resolveMenuItemImage(item.category, item.image, item.id),
-  }));
-  syncSnapshotToLocalStorage(data);
-  return data;
+
+  const requestPromise = (async () => {
+    const res = await fetch(`/api/sync${query}`, { cache: "no-store" });
+    const data = await parseApiJson<SyncStoreSnapshot>(
+      res,
+      "تعذر تحميل بيانات المطعم"
+    );
+    if (
+      !Array.isArray(data.menu) ||
+      !Array.isArray(data.orders) ||
+      !Array.isArray(data.feedbacks) ||
+      !Array.isArray(data.tables)
+    ) {
+      throw new Error("استجابة باك اند المطعم غير مكتملة");
+    }
+    data.menu = data.menu.map((item) => ({
+      ...item,
+      image: resolveMenuItemImage(item.category, item.image, item.id),
+    }));
+    syncSnapshotToLocalStorage(data);
+    return data;
+  })().finally(() => {
+    inFlightSnapshots.delete(query);
+  });
+
+  inFlightSnapshots.set(query, requestPromise);
+  return requestPromise;
 }
 
 export async function postSharedSync<TRes = unknown>(
@@ -144,13 +170,10 @@ export async function postSharedSync<TRes = unknown>(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  const data = (await res.json()) as TRes & {
-    store?: SyncStoreSnapshot;
-    message?: string;
-  };
-  if (!res.ok) {
-    throw new Error(data.message || `تعذر تنفيذ الطلب (${res.status})`);
-  }
+  const data = await parseApiJson<TRes & { store?: SyncStoreSnapshot }>(
+    res,
+    "تعذر تنفيذ الطلب"
+  );
   if (data.store) syncSnapshotToLocalStorage(data.store);
   broadcastStoreChange("sync");
   return data;
