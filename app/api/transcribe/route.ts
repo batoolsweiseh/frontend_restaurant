@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 
 const GROQ_TRANSCRIBE_URL =
   "https://api.groq.com/openai/v1/audio/transcriptions";
+const GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
 const PRIMARY_WHISPER_MODEL = "whisper-large-v3";
 const FALLBACK_WHISPER_MODEL = "whisper-large-v3-turbo";
+const DEFAULT_CLEANUP_MODEL = "qwen/qwen3.8-27b";
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 
 const CULINARY_WHISPER_PROMPT =
-  "مطعم قصر البارون: فلافل، فاهيتا دجاج، عصير طبيعي، موهيتو، منسف، مسخن، شاورما، حمص، تبولة، فتوش، بيتزا، ريد فلفت، سان سيباستيان، أرجيلة، فحم، بدون بصل.";
+  "أهلاً بكم في مطعم قصر البارون، شو بتحبوا تطلبوا من الأكل والمشروبات والحلويات والأراجيل؟";
 
 const WHISPER_SILENCE_HALLUCINATIONS = [
   "اشتركوا في القناة",
@@ -15,6 +17,8 @@ const WHISPER_SILENCE_HALLUCINATIONS = [
   "شكراً للمشاهدة",
   "شكرا للمشاهدة",
   "ترجمة نانسي قنقر",
+  "أهلاً بكم في مطعم قصر البارون",
+  "شو بتحبوا تطلبوا من الأكل",
   "subtitles by",
   "thank you for watching",
 ];
@@ -22,13 +26,11 @@ const WHISPER_SILENCE_HALLUCINATIONS = [
 function isInvalidScriptHallucination(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return true;
-  // Reject Icelandic/extended-Latin/Cyrillic/Greek/CJK gibberish when transcribing Arabic restaurant orders
   if (/[\u00C0-\u024F\u0400-\u04FF\u0370-\u03FF\u4E00-\u9FFF]/.test(trimmed)) {
     return true;
   }
   const hasArabic = /[\u0600-\u06FF]/.test(trimmed);
   if (!hasArabic) {
-    // Allow brief ASCII menu items only if made of clean standard words (at least 3 letters)
     return !/[A-Za-z]{3,}/.test(trimmed);
   }
   return false;
@@ -49,6 +51,55 @@ function cleanAudioMime(rawMime: string): { mime: string; ext: string } {
     return { mime: "audio/mpeg", ext: "mp3" };
   }
   return { mime: "audio/webm", ext: "webm" };
+}
+
+async function refineArabicTranscript(
+  apiKey: string,
+  rawText: string
+): Promise<string> {
+  const trimmed = rawText.trim();
+  if (!trimmed) return "";
+
+  const model = process.env.GROQ_CHAT_MODEL?.trim() || DEFAULT_CLEANUP_MODEL;
+  try {
+    const res = await fetch(GROQ_CHAT_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          {
+            role: "system",
+            content:
+              "أنت مصحح إملائي صامت لنص صوتي قادم من المايك داخل مطعم عربي بلهجة فلسطينية/شامية. صحح فقط الأخطاء السمعية والإملائية والكلمات الملتصقة (مثل: بدفاهيتا->بدي فاهيتا، فاهتة/فهيتا->فاهيتا، مهيتو->موهيتو، ونعنى->ونعنع، سباستيان->سيباستيان، اركيله->أرجيلة، موحود->موجود، طبعي->طبيعي) بدون إضافة أي كلمات جديدة أو شرح أو حذف لمعنى المتحدث. أعد النص المصحح فقط.",
+          },
+          { role: "user", content: trimmed.slice(0, 320) },
+        ],
+        temperature: 0,
+        max_tokens: 140,
+      }),
+      cache: "no-store",
+    });
+
+    if (!res.ok) return trimmed;
+    const data = (await res.json()) as {
+      choices?: { message?: { content?: string } }[];
+    };
+    const cleaned = (data.choices?.[0]?.message?.content ?? "")
+      .replace(/<think>[\s\S]*?<\/think>/gi, "")
+      .replace(/^["«']+|["»']+$/g, "")
+      .trim();
+
+    if (!cleaned || cleaned.length > trimmed.length * 2 + 12) {
+      return trimmed;
+    }
+    return cleaned;
+  } catch {
+    return trimmed;
+  }
 }
 
 export async function GET() {
@@ -148,15 +199,19 @@ export async function POST(request: NextRequest) {
       const attempt1 = await runWhisperAttempt(apiKey, cleanFile, ext, model, true);
       if (!attempt1.ok) continue;
 
+      let rawText = attempt1.text;
       if (attempt1.badScript) {
         const attempt2 = await runWhisperAttempt(apiKey, cleanFile, ext, model, false);
-        if (attempt2.ok && attempt2.text) {
-          return NextResponse.json({ text: attempt2.text, model });
-        }
-        continue;
+        if (!attempt2.ok || !attempt2.text) continue;
+        rawText = attempt2.text;
       }
 
-      return NextResponse.json({ text: attempt1.text, model });
+      if (!rawText) {
+        return NextResponse.json({ text: "", model });
+      }
+
+      const refined = await refineArabicTranscript(apiKey, rawText);
+      return NextResponse.json({ text: refined, rawText, model });
     } catch {
       continue;
     }

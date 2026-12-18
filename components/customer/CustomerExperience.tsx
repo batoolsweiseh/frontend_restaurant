@@ -953,7 +953,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
         setIsTranscribing(true);
         setVoiceTip("جاري سماع كلامك وتحويله...");
         void transcribeVoiceAudio(blob)
-          .then(({ text, unavailable }) => {
+          .then(({ text, rawText, unavailable }) => {
             setIsTranscribing(false);
             if (unavailable) {
               setVoiceTip(null);
@@ -965,7 +965,9 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
               return;
             }
             setVoiceTip(null);
-            void handleSendText(text, true);
+            const alternatives =
+              rawText && rawText !== text ? [text, rawText] : [];
+            void handleSendText(text, true, alternatives);
           })
           .catch(() => {
             setIsTranscribing(false);
@@ -978,7 +980,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       setIsListening(true);
       setVoiceTip("تحدّث الآن... سأفهم طلبك تلقائياً عند التوقف أو بضغط المايك");
 
-      // Monitor speech RMS energy so the mic auto-stops 1.5s after the guest finishes talking
+      // Monitor speech RMS energy with adaptive noise floor so end syllables aren't clipped
       try {
         const AudioCtx =
           window.AudioContext ??
@@ -986,6 +988,11 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
             .webkitAudioContext;
         if (AudioCtx) {
           const ctx = new AudioCtx();
+          if (ctx.state === "suspended") {
+            void ctx.resume().catch(() => {
+              // Ignore AudioContext resume errors
+            });
+          }
           audioContextRef.current = ctx;
           const source = ctx.createMediaStreamSource(stream);
           const analyser = ctx.createAnalyser();
@@ -995,9 +1002,13 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
           let heardSpeech = false;
           let elapsedMs = 0;
           let silentMs = 0;
+          let noiseSum = 0;
+          let noiseSamples = 0;
+          let stopScheduled = false;
 
           silencePollTimerRef.current = window.setInterval(() => {
             if (
+              stopScheduled ||
               !mediaRecorderRef.current ||
               mediaRecorderRef.current.state !== "recording"
             ) {
@@ -1012,7 +1023,14 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
             }
             const rms = Math.sqrt(sumSq / samples.length);
 
-            if (rms > 0.022) {
+            if (elapsedMs <= 300) {
+              noiseSum += rms;
+              noiseSamples += 1;
+            }
+            const noiseFloor = noiseSamples > 0 ? noiseSum / noiseSamples : 0.005;
+            const speechThreshold = Math.max(0.0085, Math.min(0.024, noiseFloor * 2.1));
+
+            if (rms > speechThreshold) {
               heardSpeech = true;
               silentMs = 0;
             } else {
@@ -1020,10 +1038,22 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
             }
 
             if (
-              (heardSpeech && silentMs >= 1500 && elapsedMs >= 1100) ||
-              (!heardSpeech && elapsedMs >= 7500)
+              (heardSpeech && silentMs >= 2300 && elapsedMs >= 1500) ||
+              (!heardSpeech && elapsedMs >= 8500)
             ) {
-              mediaRecorderRef.current.stop();
+              stopScheduled = true;
+              if (silencePollTimerRef.current !== null) {
+                window.clearInterval(silencePollTimerRef.current);
+                silencePollTimerRef.current = null;
+              }
+              window.setTimeout(() => {
+                if (
+                  mediaRecorderRef.current &&
+                  mediaRecorderRef.current.state === "recording"
+                ) {
+                  mediaRecorderRef.current.stop();
+                }
+              }, 220);
             }
           }, 150);
         }
@@ -1099,6 +1129,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   }
 
   useEffect(() => {
+    void checkServerTranscriptionAvailable();
     const seqRef = speechSeqRef;
     const playerRef = audioPlayerRef;
     return () => {

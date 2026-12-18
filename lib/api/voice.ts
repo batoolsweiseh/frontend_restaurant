@@ -116,17 +116,29 @@ function cleanMimeAndExt(mimeType: string): { mime: string; ext: string } {
 }
 
 function encodeNormalizedWav(samples: Float32Array, sampleRate: number): Blob {
-  let maxPeak = 0;
-  for (let i = 0; i < samples.length; i++) {
-    const abs = Math.abs(samples[i]);
-    if (abs > maxPeak) maxPeak = abs;
+  // Skip the first 60ms so a button click does not skew speech normalization
+  const skipSamples = Math.min(samples.length, Math.floor(sampleRate * 0.06));
+  const magnitudes: number[] = [];
+  const stride = Math.max(1, Math.floor((samples.length - skipSamples) / 4000));
+  for (let i = skipSamples; i < samples.length; i += stride) {
+    magnitudes.push(Math.abs(samples[i]));
   }
+  magnitudes.sort((a, b) => a - b);
+  const speechPeak =
+    magnitudes.length > 0
+      ? magnitudes[Math.min(magnitudes.length - 1, Math.floor(magnitudes.length * 0.99))]
+      : 0;
 
   // Boost quiet laptop/mobile microphones so Whisper clearly hears Arabic speech
   const gain =
-    maxPeak > 0.003 && maxPeak < 0.72 ? Math.min(10, 0.82 / maxPeak) : 1;
+    speechPeak > 0.002 && speechPeak < 0.72
+      ? Math.min(12, 0.85 / speechPeak)
+      : 1;
 
-  const dataByteLength = samples.length * 2;
+  // Add 220ms of silence padding before and after speech so Whisper never clips edge syllables
+  const padSamples = Math.floor(sampleRate * 0.22);
+  const totalSamples = samples.length + padSamples * 2;
+  const dataByteLength = totalSamples * 2;
   const buffer = new ArrayBuffer(44 + dataByteLength);
   const view = new DataView(buffer);
 
@@ -150,7 +162,7 @@ function encodeNormalizedWav(samples: Float32Array, sampleRate: number): Blob {
   writeStr(36, "data");
   view.setUint32(40, dataByteLength, true);
 
-  let offset = 44;
+  let offset = 44 + padSamples * 2;
   for (let i = 0; i < samples.length; i++) {
     const clamped = Math.max(-1, Math.min(1, samples[i] * gain));
     view.setInt16(
@@ -208,7 +220,7 @@ async function convertToNormalizedWav(blob: Blob): Promise<Blob> {
  */
 export async function transcribeVoiceAudio(
   audioBlob: Blob
-): Promise<{ text: string; unavailable?: boolean }> {
+): Promise<{ text: string; rawText?: string; unavailable?: boolean }> {
   if (typeof window === "undefined" || audioBlob.size < 120) {
     return { text: "" };
   }
@@ -232,12 +244,19 @@ export async function transcribeVoiceAudio(
       return { text: "", unavailable: true };
     }
 
-    const data = (await res.json()) as { text?: string; fallback?: boolean };
+    const data = (await res.json()) as {
+      text?: string;
+      rawText?: string;
+      fallback?: boolean;
+    };
     if (data.fallback) {
       return { text: "", unavailable: true };
     }
 
-    return { text: (data.text ?? "").trim() };
+    return {
+      text: (data.text ?? "").trim(),
+      rawText: (data.rawText ?? "").trim() || undefined,
+    };
   } catch {
     return { text: "", unavailable: true };
   }
