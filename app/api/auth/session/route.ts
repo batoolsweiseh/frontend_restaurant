@@ -2,6 +2,8 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { fetchBackendJson, resolveBackendUrl } from "@/lib/server/backend-proxy";
 
+export const maxDuration = 60;
+
 export async function GET(): Promise<NextResponse> {
   const token = (await cookies()).get("staff_token")?.value;
   if (!token) {

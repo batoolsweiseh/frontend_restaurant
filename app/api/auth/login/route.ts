@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fetchBackendJson, resolveBackendUrl } from "@/lib/server/backend-proxy";
 
+export const maxDuration = 60;
+
 interface LoginResponseData {
   data?: {
     token?: unknown;

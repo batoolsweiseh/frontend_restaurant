@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-const UPSTREAM_TIMEOUT_MS = 12_000;
+const UPSTREAM_TIMEOUT_MS = 55_000;
 
 function normalizeConfiguredUrl(raw: string | undefined): string | null {
   if (!raw) return null;

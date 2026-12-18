@@ -2,6 +2,8 @@ import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { fetchBackendJson, resolveBackendUrl } from "@/lib/server/backend-proxy";
 
+export const maxDuration = 60;
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const forceCustomerScope = request.nextUrl.searchParams.get("scope") === "customer";
   const token = forceCustomerScope ? undefined : (await cookies()).get("staff_token")?.value;
