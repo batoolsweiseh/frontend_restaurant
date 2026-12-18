@@ -131,8 +131,8 @@ function encodeNormalizedWav(samples: Float32Array, sampleRate: number): Blob {
 
   // Boost quiet laptop/mobile microphones so Whisper clearly hears Arabic speech
   const gain =
-    speechPeak > 0.002 && speechPeak < 0.72
-      ? Math.min(12, 0.85 / speechPeak)
+    speechPeak > 0.0015 && speechPeak < 0.72
+      ? Math.min(16, 0.88 / speechPeak)
       : 1;
 
   // Add 220ms of silence padding before and after speech so Whisper never clips edge syllables

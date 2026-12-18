@@ -226,6 +226,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   const silencePollTimerRef = useRef<number | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const recorderCancelledRef = useRef(false);
+  const serverTranscribeReadyRef = useRef(false);
 
   const showAddedFeedback = useCallback((itemName: string) => {
     setCartPopTick((t) => t + 1);
@@ -813,6 +814,15 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
             launchRecognition(langIdx + 1);
             return;
           }
+          if (
+            (event.error === "service-not-allowed" ||
+              event.error === "language-not-supported" ||
+              event.error === "network") &&
+            serverTranscribeReadyRef.current
+          ) {
+            void startGroqMediaRecording(isIOS);
+            return;
+          }
           if (event.error === "not-allowed" || event.error === "service-not-allowed") {
             focusKeyboardMicWithTip(
               isIOS
@@ -899,7 +909,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          echoCancellation: true,
+          echoCancellation: false,
           noiseSuppression: true,
           autoGainControl: true,
           channelCount: 1,
@@ -1117,19 +1127,28 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       /iPad|iPhone|iPod/i.test(ua) ||
       (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
-    const hasGroqWhisper = await checkServerTranscriptionAvailable();
+    // Prefer native browser SpeechRecognition first (supports ar-PS live dialect + 5 alternatives)
+    // and fall back automatically to Groq Whisper MediaRecorder when unavailable or blocked.
+    if (window.SpeechRecognition ?? window.webkitSpeechRecognition) {
+      startBrowserSpeechRecognition(isIOS);
+      return;
+    }
+
+    const hasGroqWhisper =
+      serverTranscribeReadyRef.current ||
+      (await checkServerTranscriptionAvailable());
     if (hasGroqWhisper) {
-      const outcome = await startGroqMediaRecording(isIOS);
-      if (outcome === "started" || outcome === "denied") {
-        return;
-      }
+      await startGroqMediaRecording(isIOS);
+      return;
     }
 
     startBrowserSpeechRecognition(isIOS);
   }
 
   useEffect(() => {
-    void checkServerTranscriptionAvailable();
+    void checkServerTranscriptionAvailable().then((ready) => {
+      serverTranscribeReadyRef.current = ready;
+    });
     const seqRef = speechSeqRef;
     const playerRef = audioPlayerRef;
     return () => {

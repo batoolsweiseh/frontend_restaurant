@@ -2,10 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 
 const GROQ_TRANSCRIBE_URL =
   "https://api.groq.com/openai/v1/audio/transcriptions";
-const GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
 const PRIMARY_WHISPER_MODEL = "whisper-large-v3";
 const FALLBACK_WHISPER_MODEL = "whisper-large-v3-turbo";
-const DEFAULT_CLEANUP_MODEL = "qwen/qwen3.8-27b";
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 
 const CULINARY_WHISPER_PROMPT =
@@ -22,6 +20,30 @@ const WHISPER_SILENCE_HALLUCINATIONS = [
   "subtitles by",
   "thank you for watching",
 ];
+
+const PHONETIC_FIXES: [RegExp, string][] = [
+  [/\bبدفاهيتا\b/g, "بدي فاهيتا"],
+  [/\bبدفاهتة\b/g, "بدي فاهيتا"],
+  [/(^|\s)فاهت[ةه](?=\s|$|[.،؟])/g, "$1فاهيتا"],
+  [/(^|\s)فهيتا(?=\s|$|[.،؟])/g, "$1فاهيتا"],
+  [/(^|\s)مهيتو(?=\s|$|[.،؟])/g, "$1موهيتو"],
+  [/(^|\s)ونعنى(?=\s|$|[.،؟])/g, "$1ونعنع"],
+  [/(^|\s)نعنى(?=\s|$|[.،؟])/g, "$1نعنع"],
+  [/(^|\s)سباستيان(?=\s|$|[.،؟])/g, "$1سيباستيان"],
+  [/(^|\s)اركيل[ةه](?=\s|$|[.،؟])/g, "$1أرجيلة"],
+  [/(^|\s)أركيل[ةه](?=\s|$|[.،؟])/g, "$1أرجيلة"],
+  [/(^|\s)موحود(?=\s|$|[.،؟])/g, "$1موجود"],
+  [/(^|\s)طبعي(?=\s|$|[.،؟])/g, "$1طبيعي"],
+  [/(في|بدي|عندكم|عندك|اعطيني|أعطيني|هات)\s+قولة(?=\s|$|[.،؟])/g, "$1 كولا"],
+];
+
+function fixCulinaryPhoneticTypos(rawText: string): string {
+  let out = rawText.replace(/\s+/g, " ").trim();
+  for (const [pattern, replacement] of PHONETIC_FIXES) {
+    out = out.replace(pattern, replacement);
+  }
+  return out.trim();
+}
 
 function isInvalidScriptHallucination(text: string): boolean {
   const trimmed = text.trim();
@@ -51,55 +73,6 @@ function cleanAudioMime(rawMime: string): { mime: string; ext: string } {
     return { mime: "audio/mpeg", ext: "mp3" };
   }
   return { mime: "audio/webm", ext: "webm" };
-}
-
-async function refineArabicTranscript(
-  apiKey: string,
-  rawText: string
-): Promise<string> {
-  const trimmed = rawText.trim();
-  if (!trimmed) return "";
-
-  const model = process.env.GROQ_CHAT_MODEL?.trim() || DEFAULT_CLEANUP_MODEL;
-  try {
-    const res = await fetch(GROQ_CHAT_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          {
-            role: "system",
-            content:
-              "أنت مصحح إملائي صامت لنص صوتي قادم من المايك داخل مطعم عربي بلهجة فلسطينية/شامية. صحح فقط الأخطاء السمعية والإملائية والكلمات الملتصقة (مثل: بدفاهيتا->بدي فاهيتا، فاهتة/فهيتا->فاهيتا، مهيتو->موهيتو، ونعنى->ونعنع، سباستيان->سيباستيان، اركيله->أرجيلة، موحود->موجود، طبعي->طبيعي) بدون إضافة أي كلمات جديدة أو شرح أو حذف لمعنى المتحدث. أعد النص المصحح فقط.",
-          },
-          { role: "user", content: trimmed.slice(0, 320) },
-        ],
-        temperature: 0,
-        max_tokens: 140,
-      }),
-      cache: "no-store",
-    });
-
-    if (!res.ok) return trimmed;
-    const data = (await res.json()) as {
-      choices?: { message?: { content?: string } }[];
-    };
-    const cleaned = (data.choices?.[0]?.message?.content ?? "")
-      .replace(/<think>[\s\S]*?<\/think>/gi, "")
-      .replace(/^["«']+|["»']+$/g, "")
-      .trim();
-
-    if (!cleaned || cleaned.length > trimmed.length * 2 + 12) {
-      return trimmed;
-    }
-    return cleaned;
-  } catch {
-    return trimmed;
-  }
 }
 
 export async function GET() {
@@ -210,8 +183,8 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ text: "", model });
       }
 
-      const refined = await refineArabicTranscript(apiKey, rawText);
-      return NextResponse.json({ text: refined, rawText, model });
+      const cleaned = fixCulinaryPhoneticTypos(rawText);
+      return NextResponse.json({ text: cleaned, rawText, model });
     } catch {
       continue;
     }
