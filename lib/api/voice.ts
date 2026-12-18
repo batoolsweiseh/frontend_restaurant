@@ -76,39 +76,43 @@ export async function fetchTtsAudioUrl(rawText: string): Promise<string | null> 
   }
 }
 
-let groqTranscribeAvailability: boolean | null = null;
+let groqTranscribeConfirmed = false;
 
 /**
  * Checks whether Groq Whisper transcription is configured on the server.
  */
 export async function checkServerTranscriptionAvailable(): Promise<boolean> {
   if (typeof window === "undefined") return false;
-  if (groqTranscribeAvailability !== null) {
-    return groqTranscribeAvailability;
+  if (groqTranscribeConfirmed) {
+    return true;
   }
   try {
     const res = await fetch("/api/transcribe", { cache: "no-store" });
     if (!res.ok) {
-      groqTranscribeAvailability = false;
       return false;
     }
     const data = (await res.json()) as { configured?: boolean };
-    groqTranscribeAvailability = Boolean(data.configured);
-    return groqTranscribeAvailability;
+    if (data.configured) {
+      groqTranscribeConfirmed = true;
+      return true;
+    }
+    return false;
   } catch {
     return false;
   }
 }
 
-function extensionForMimeType(mimeType: string): string {
-  const lower = mimeType.toLowerCase();
-  if (lower.includes("mp4") || lower.includes("m4a") || lower.includes("aac")) {
-    return "m4a";
+function cleanMimeAndExt(mimeType: string): { mime: string; ext: string } {
+  const base = mimeType.split(";")[0].trim().toLowerCase();
+  if (base.includes("mp4") || base.includes("m4a") || base.includes("aac")) {
+    return { mime: "audio/mp4", ext: "m4a" };
   }
-  if (lower.includes("ogg")) return "ogg";
-  if (lower.includes("wav")) return "wav";
-  if (lower.includes("mpeg") || lower.includes("mp3")) return "mp3";
-  return "webm";
+  if (base.includes("ogg")) return { mime: "audio/ogg", ext: "ogg" };
+  if (base.includes("wav")) return { mime: "audio/wav", ext: "wav" };
+  if (base.includes("mpeg") || base.includes("mp3")) {
+    return { mime: "audio/mpeg", ext: "mp3" };
+  }
+  return { mime: "audio/webm", ext: "webm" };
 }
 
 /**
@@ -122,21 +126,20 @@ export async function transcribeVoiceAudio(
   }
 
   try {
-    const ext = extensionForMimeType(audioBlob.type || "audio/webm");
+    const { mime, ext } = cleanMimeAndExt(audioBlob.type || "audio/webm");
+    const uploadBlob =
+      audioBlob.type === mime
+        ? audioBlob
+        : new Blob([audioBlob], { type: mime });
     const form = new FormData();
-    form.append("file", audioBlob, `voice.${ext}`);
+    form.append("file", uploadBlob, `voice.${ext}`);
 
     const res = await fetch("/api/transcribe", {
       method: "POST",
       body: form,
     });
 
-    if (res.status === 503) {
-      groqTranscribeAvailability = false;
-      return { text: "", unavailable: true };
-    }
-
-    if (!res.ok) {
+    if (res.status === 503 || !res.ok) {
       return { text: "", unavailable: true };
     }
 

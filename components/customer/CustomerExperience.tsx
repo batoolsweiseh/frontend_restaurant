@@ -223,6 +223,8 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const voiceStopTimerRef = useRef<number | null>(null);
+  const silencePollTimerRef = useRef<number | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
   const recorderCancelledRef = useRef(false);
 
   const showAddedFeedback = useCallback((itemName: string) => {
@@ -742,9 +744,19 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   }
 
   function stopMediaTracks() {
+    if (silencePollTimerRef.current !== null) {
+      window.clearInterval(silencePollTimerRef.current);
+      silencePollTimerRef.current = null;
+    }
     if (voiceStopTimerRef.current !== null) {
       window.clearTimeout(voiceStopTimerRef.current);
       voiceStopTimerRef.current = null;
+    }
+    if (audioContextRef.current) {
+      void audioContextRef.current.close().catch(() => {
+        // Ignore AudioContext close errors
+      });
+      audioContextRef.current = null;
     }
     if (mediaStreamRef.current) {
       for (const track of mediaStreamRef.current.getTracks()) {
@@ -955,9 +967,62 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       };
 
       mediaRecorderRef.current = recorder;
-      recorder.start(250);
+      recorder.start();
       setIsListening(true);
-      setVoiceTip("تحدّث الآن... واضغط زر المايك الأحمر للإرسال");
+      setVoiceTip("تحدّث الآن... سأفهم طلبك تلقائياً عند التوقف أو بضغط المايك");
+
+      // Monitor speech RMS energy so the mic auto-stops 1.5s after the guest finishes talking
+      try {
+        const AudioCtx =
+          window.AudioContext ??
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          audioContextRef.current = ctx;
+          const source = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 512;
+          source.connect(analyser);
+          const samples = new Uint8Array(analyser.fftSize);
+          let heardSpeech = false;
+          let elapsedMs = 0;
+          let silentMs = 0;
+
+          silencePollTimerRef.current = window.setInterval(() => {
+            if (
+              !mediaRecorderRef.current ||
+              mediaRecorderRef.current.state !== "recording"
+            ) {
+              return;
+            }
+            elapsedMs += 150;
+            analyser.getByteTimeDomainData(samples);
+            let sumSq = 0;
+            for (let i = 0; i < samples.length; i++) {
+              const centered = (samples[i] - 128) / 128;
+              sumSq += centered * centered;
+            }
+            const rms = Math.sqrt(sumSq / samples.length);
+
+            if (rms > 0.022) {
+              heardSpeech = true;
+              silentMs = 0;
+            } else {
+              silentMs += 150;
+            }
+
+            if (
+              (heardSpeech && silentMs >= 1500 && elapsedMs >= 1100) ||
+              (!heardSpeech && elapsedMs >= 7500)
+            ) {
+              mediaRecorderRef.current.stop();
+            }
+          }, 150);
+        }
+      } catch {
+        // Silence detector is optional; manual stop + max timeout still work
+      }
 
       voiceStopTimerRef.current = window.setTimeout(() => {
         if (
@@ -966,7 +1031,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
         ) {
           mediaRecorderRef.current.stop();
         }
-      }, 25000);
+      }, 22000);
 
       return "started";
     } catch (err) {
