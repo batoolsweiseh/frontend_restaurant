@@ -75,3 +75,79 @@ export async function fetchTtsAudioUrl(rawText: string): Promise<string | null> 
     return null;
   }
 }
+
+let groqTranscribeAvailability: boolean | null = null;
+
+/**
+ * Checks whether Groq Whisper transcription is configured on the server.
+ */
+export async function checkServerTranscriptionAvailable(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  if (groqTranscribeAvailability !== null) {
+    return groqTranscribeAvailability;
+  }
+  try {
+    const res = await fetch("/api/transcribe", { cache: "no-store" });
+    if (!res.ok) {
+      groqTranscribeAvailability = false;
+      return false;
+    }
+    const data = (await res.json()) as { configured?: boolean };
+    groqTranscribeAvailability = Boolean(data.configured);
+    return groqTranscribeAvailability;
+  } catch {
+    return false;
+  }
+}
+
+function extensionForMimeType(mimeType: string): string {
+  const lower = mimeType.toLowerCase();
+  if (lower.includes("mp4") || lower.includes("m4a") || lower.includes("aac")) {
+    return "m4a";
+  }
+  if (lower.includes("ogg")) return "ogg";
+  if (lower.includes("wav")) return "wav";
+  if (lower.includes("mpeg") || lower.includes("mp3")) return "mp3";
+  return "webm";
+}
+
+/**
+ * Uploads a recorded voice clip to Groq Whisper (`POST /api/transcribe`) and returns the transcribed Arabic/English text.
+ */
+export async function transcribeVoiceAudio(
+  audioBlob: Blob
+): Promise<{ text: string; unavailable?: boolean }> {
+  if (typeof window === "undefined" || audioBlob.size < 120) {
+    return { text: "" };
+  }
+
+  try {
+    const ext = extensionForMimeType(audioBlob.type || "audio/webm");
+    const form = new FormData();
+    form.append("file", audioBlob, `voice.${ext}`);
+
+    const res = await fetch("/api/transcribe", {
+      method: "POST",
+      body: form,
+    });
+
+    if (res.status === 503) {
+      groqTranscribeAvailability = false;
+      return { text: "", unavailable: true };
+    }
+
+    if (!res.ok) {
+      return { text: "", unavailable: true };
+    }
+
+    const data = (await res.json()) as { text?: string; fallback?: boolean };
+    if (data.fallback) {
+      return { text: "", unavailable: true };
+    }
+
+    return { text: (data.text ?? "").trim() };
+  } catch {
+    return { text: "", unavailable: true };
+  }
+}
+

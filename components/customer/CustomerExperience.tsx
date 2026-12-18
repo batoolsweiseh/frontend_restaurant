@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  checkServerTranscriptionAvailable,
   confirmOrder,
   fetchTtsAudioUrl,
   getDrinkPairingForAddedItem,
@@ -35,6 +36,7 @@ import {
   sendChatMessage,
   submitCustomerReport,
   subscribeToStoreUpdates,
+  transcribeVoiceAudio,
 } from "@/lib/api";
 import {
   CURRENCY_LABEL,
@@ -172,6 +174,7 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   const [isBotTyping, setIsBotTyping] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [voiceTip, setVoiceTip] = useState<string | null>(null);
   const [voiceOutputEnabled, setVoiceOutputEnabled] = useState(false);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(
@@ -216,6 +219,11 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
   const voiceSentRef = useRef(false);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
   const speechSeqRef = useRef(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const voiceStopTimerRef = useRef<number | null>(null);
+  const recorderCancelledRef = useRef(false);
 
   const showAddedFeedback = useCallback((itemName: string) => {
     setCartPopTick((t) => t + 1);
@@ -733,23 +741,20 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
     }, 30);
   }
 
-  function startVoiceInput() {
-    setVoiceTip(null);
-    setChatError(null);
-    primeMobileSpeech();
-
-    if (isListening) {
-      recognitionRef.current?.stop();
-      return;
+  function stopMediaTracks() {
+    if (voiceStopTimerRef.current !== null) {
+      window.clearTimeout(voiceStopTimerRef.current);
+      voiceStopTimerRef.current = null;
     }
-
-    if (typeof window === "undefined" || !window.isSecureContext) {
-      focusKeyboardMicWithTip(
-        "المايك المباشر يعمل على رابط HTTPS — تقدر الآن تضغط رمز المايك 🎙️ في كيبورد جوالك بالأسفل للتحدث بالعربي!"
-      );
-      return;
+    if (mediaStreamRef.current) {
+      for (const track of mediaStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      mediaStreamRef.current = null;
     }
+  }
 
+  function startBrowserSpeechRecognition(isIOS: boolean) {
     const Recognition =
       window.SpeechRecognition ?? window.webkitSpeechRecognition;
     if (!Recognition) {
@@ -758,11 +763,6 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
       );
       return;
     }
-
-    const ua = navigator.userAgent;
-    const isIOS =
-      /iPad|iPhone|iPod/i.test(ua) ||
-      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
     const langChain = isIOS
       ? ["ar-SA", "ar-JO"]
@@ -876,11 +876,173 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
     launchRecognition(0);
   }
 
+  async function startGroqMediaRecording(isIOS: boolean): Promise<"started" | "fallback" | "denied"> {
+    if (
+      typeof MediaRecorder === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia
+    ) {
+      return "fallback";
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      audioChunksRef.current = [];
+      recorderCancelledRef.current = false;
+
+      const mimeCandidates = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+      ];
+      const chosenMime =
+        typeof MediaRecorder.isTypeSupported === "function"
+          ? mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) ?? ""
+          : "";
+
+      const recorder = chosenMime
+        ? new MediaRecorder(stream, { mimeType: chosenMime })
+        : new MediaRecorder(stream);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        setIsListening(false);
+        stopMediaTracks();
+        mediaRecorderRef.current = null;
+
+        if (recorderCancelledRef.current) {
+          audioChunksRef.current = [];
+          return;
+        }
+
+        const blob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || chosenMime || "audio/webm",
+        });
+        audioChunksRef.current = [];
+
+        if (blob.size < 250) {
+          setVoiceTip("التسجيل قصير جداً — اضغط المايك واحكِ طلبك ثم اضغط إيقاف.");
+          return;
+        }
+
+        setIsTranscribing(true);
+        setVoiceTip("جاري سماع كلامك وتحويله...");
+        void transcribeVoiceAudio(blob)
+          .then(({ text, unavailable }) => {
+            setIsTranscribing(false);
+            if (unavailable) {
+              setVoiceTip(null);
+              startBrowserSpeechRecognition(isIOS);
+              return;
+            }
+            if (!text) {
+              setVoiceTip("لم يصل أي صوت واضح — جرّب التحدث قرب المايك.");
+              return;
+            }
+            setVoiceTip(null);
+            void handleSendText(text, true);
+          })
+          .catch(() => {
+            setIsTranscribing(false);
+            setVoiceTip("تعذّر إرسال التسجيل الصوتي — يمكنك المحاولة مجدداً أو الكتابة.");
+          });
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start(250);
+      setIsListening(true);
+      setVoiceTip("تحدّث الآن... واضغط زر المايك الأحمر للإرسال");
+
+      voiceStopTimerRef.current = window.setTimeout(() => {
+        if (
+          mediaRecorderRef.current &&
+          mediaRecorderRef.current.state !== "inactive"
+        ) {
+          mediaRecorderRef.current.stop();
+        }
+      }, 25000);
+
+      return "started";
+    } catch (err) {
+      stopMediaTracks();
+      const name = err instanceof DOMException ? err.name : "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        focusKeyboardMicWithTip(
+          isIOS
+            ? "يرجى السماح بالمايكروفون لـ Safari أو استخدام المايك 🎙️ في كيبورد الآيفون."
+            : "يرجى السماح بالمايكروفون من المتصفح أو استخدام رمز المايك 🎙️ في الكيبورد."
+        );
+        return "denied";
+      }
+      return "fallback";
+    }
+  }
+
+  async function startVoiceInput() {
+    if (isTranscribing) return;
+    setChatError(null);
+    primeMobileSpeech();
+
+    if (isListening) {
+      if (
+        mediaRecorderRef.current &&
+        mediaRecorderRef.current.state !== "inactive"
+      ) {
+        mediaRecorderRef.current.stop();
+        return;
+      }
+      recognitionRef.current?.stop();
+      return;
+    }
+
+    setVoiceTip(null);
+
+    if (typeof window === "undefined" || !window.isSecureContext) {
+      focusKeyboardMicWithTip(
+        "المايك المباشر يعمل على رابط HTTPS — تقدر الآن تضغط رمز المايك 🎙️ في كيبورد جوالك بالأسفل للتحدث بالعربي!"
+      );
+      return;
+    }
+
+    const ua = navigator.userAgent;
+    const isIOS =
+      /iPad|iPhone|iPod/i.test(ua) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+    const hasGroqWhisper = await checkServerTranscriptionAvailable();
+    if (hasGroqWhisper) {
+      const outcome = await startGroqMediaRecording(isIOS);
+      if (outcome === "started" || outcome === "denied") {
+        return;
+      }
+    }
+
+    startBrowserSpeechRecognition(isIOS);
+  }
+
   useEffect(() => {
     const seqRef = speechSeqRef;
     const playerRef = audioPlayerRef;
     return () => {
       seqRef.current += 1;
+      recorderCancelledRef.current = true;
+      if (
+        mediaRecorderRef.current &&
+        mediaRecorderRef.current.state !== "inactive"
+      ) {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // Ignore recorder stop errors on unmount
+        }
+      }
+      stopMediaTracks();
       recognitionRef.current?.abort();
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
@@ -1721,10 +1883,18 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                   </label>
                   <button
                     type="button"
-                    onClick={startVoiceInput}
-                    disabled={isBotTyping}
+                    onClick={() => {
+                      void startVoiceInput();
+                    }}
+                    disabled={isBotTyping || isTranscribing}
                     data-active={isListening}
-                    aria-label={isListening ? "إيقاف التسجيل الصوتي" : "التحدث مع أبو سليم"}
+                    aria-label={
+                      isTranscribing
+                        ? "جاري معالجة الصوت"
+                        : isListening
+                          ? "إيقاف التسجيل الصوتي وإرسال الطلب"
+                          : "التحدث مع أبو سليم"
+                    }
                     aria-pressed={isListening}
                     className={`inline-flex min-h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[14px] transition disabled:opacity-50 ${
                       isListening
@@ -1749,7 +1919,13 @@ export function CustomerExperience({ tableCode }: CustomerExperienceProps) {
                       setInputValue(e.target.value);
                       if (voiceTip) setVoiceTip(null);
                     }}
-                    placeholder="احكي أو اكتب لأبو سليم..."
+                    placeholder={
+                      isTranscribing
+                        ? "جاري تحويل الصوت لأبو سليم..."
+                        : isListening
+                          ? "جاري الاستماع... اضغط المايك للإرسال"
+                          : "احكي أو اكتب لأبو سليم..."
+                    }
                     className="min-h-[48px] min-w-0 flex-1 bg-transparent px-2 text-base text-brand-dark placeholder:text-brand-sage focus:outline-none"
                   />
                   <button
