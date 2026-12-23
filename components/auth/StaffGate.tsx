@@ -94,6 +94,25 @@ export function StaffGate({ allowedRoles, children }: StaffGateProps) {
     }
   }
 
+  async function handleSwitchAccount() {
+    setSubmitting(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) {
+        setError("تعذر تبديل الحساب، حاول مرة أخرى");
+        return;
+      }
+      setSession(null);
+      setEmail("");
+      setPassword("");
+    } catch {
+      setError("تعذر الاتصال لتبديل الحساب، حاول مرة أخرى");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   if (checking) {
     return <main className="grid min-h-screen place-items-center bg-brand-cream text-brand-dark">جاري التحقق من الدخول...</main>;
   }
@@ -119,13 +138,17 @@ export function StaffGate({ allowedRoles, children }: StaffGateProps) {
         <section className="w-full max-w-md rounded-2xl bg-brand-surface p-6 text-center shadow-card">
           <h1 className="text-xl font-bold">ليس لديك صلاحية لهذه الشاشة</h1>
           <p className="mt-2 text-sm">حسابك مسجل بدور {roleLabels[session.role]}.</p>
-          <button
-            type="button"
-            onClick={() => void handleLogout()}
-            className="mt-5 rounded-lg bg-brand-dark px-5 py-3 font-bold text-white"
-          >
-            تسجيل الخروج
-          </button>
+          <div className="mt-5 flex flex-col gap-3">
+            <button
+              type="button"
+              onClick={() => void handleSwitchAccount()}
+              disabled={submitting}
+              className="rounded-lg bg-brand-dark px-5 py-3 font-bold text-white disabled:opacity-60"
+            >
+              {submitting ? "جاري تبديل الحساب..." : "تبديل الحساب والدخول"}
+            </button>
+            {error ? <p role="alert" className="text-sm font-semibold text-red-700">{error}</p> : null}
+          </div>
         </section>
       </main>
     );
