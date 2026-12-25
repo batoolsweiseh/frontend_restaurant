@@ -40,7 +40,9 @@ export async function getLatestOrderForTable(
 }
 
 export async function getCaptainOrders(): Promise<Order[]> {
-  const res = await fetch("/api/sync?scope=staff", { cache: "no-store" });
+  const res = await fetch("/api/sync?scope=staff&staffScope=captain", {
+    cache: "no-store",
+  });
   const data = await parseApiJson<{ orders?: Order[] }>(
     res,
     "تعذر تحميل طلبات الكابتن"

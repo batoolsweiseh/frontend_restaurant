@@ -1,11 +1,27 @@
 import { cookies } from "next/headers";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { fetchBackendJson, resolveBackendUrl } from "@/lib/server/backend-proxy";
+import {
+  parseStaffScope,
+  resolveStaffAuthToken,
+} from "@/lib/server/staff-auth";
 
 export const maxDuration = 60;
 
-export async function GET(): Promise<NextResponse> {
-  const token = (await cookies()).get("staff_token")?.value;
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const scopeParam = request.nextUrl.searchParams.get("scope");
+  const staffScope = parseStaffScope(scopeParam);
+  if (scopeParam !== null && !staffScope) {
+    return NextResponse.json(
+      { status: "error", message: "نطاق الشاشة غير صالح" },
+      { status: 400 }
+    );
+  }
+
+  const { token, isScopedCookie } = resolveStaffAuthToken(
+    await cookies(),
+    staffScope
+  );
   if (!token) {
     return NextResponse.json(
       { status: "error", message: "يلزم تسجيل الدخول" },
@@ -21,11 +37,34 @@ export async function GET(): Promise<NextResponse> {
   });
   if (!result.ok) return result.response;
 
-  return new NextResponse(result.rawBody, {
-    status: result.status,
-    headers: {
-      "Content-Type": "application/json",
-      "Cache-Control": "no-store",
+  if (result.status >= 400) {
+    return new NextResponse(result.rawBody, {
+      status: result.status,
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  const payload = result.data as {
+    status?: string;
+    data?: Record<string, unknown>;
+  } | null;
+
+  return NextResponse.json(
+    {
+      status: payload?.status ?? "success",
+      data: {
+        ...(payload?.data ?? {}),
+        ...(staffScope
+          ? { scope: staffScope, inherited: !isScopedCookie }
+          : {}),
+      },
     },
-  });
+    {
+      status: result.status,
+      headers: { "Cache-Control": "no-store" },
+    }
+  );
 }

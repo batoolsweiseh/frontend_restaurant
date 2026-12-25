@@ -13,6 +13,10 @@ import {
   TableInfo,
 } from "@/lib/types";
 import { parseApiJson } from "./http";
+import {
+  detectStaffScopeFromPath,
+  extractCustomerTableCodeFromPath,
+} from "./staff-scope";
 
 const STORAGE_KEYS = {
   MENU: "smart_waiter_menu_v2",
@@ -100,16 +104,6 @@ export function syncSnapshotToLocalStorage(snapshot: SyncStoreSnapshot): void {
 
 const inFlightSnapshots = new Map<string, Promise<SyncStoreSnapshot>>();
 
-function extractCustomerTableCode(): string | undefined {
-  const rawTableCode = window.location.pathname.match(/^\/t\/([^/]+)/)?.[1];
-  if (!rawTableCode) return undefined;
-  try {
-    return decodeURIComponent(rawTableCode);
-  } catch {
-    return rawTableCode;
-  }
-}
-
 export async function fetchSharedSnapshot(): Promise<SyncStoreSnapshot> {
   if (!isBrowser()) {
     return {
@@ -121,10 +115,15 @@ export async function fetchSharedSnapshot(): Promise<SyncStoreSnapshot> {
       orderSeq: 102,
     };
   }
-  const tableCode = extractCustomerTableCode();
-  const query = tableCode
-    ? `?scope=customer&tableCode=${encodeURIComponent(tableCode)}`
-    : "";
+  const staffScope = detectStaffScopeFromPath(window.location.pathname);
+  const tableCode = staffScope
+    ? undefined
+    : extractCustomerTableCodeFromPath(window.location.pathname);
+  const query = staffScope
+    ? `?scope=staff&staffScope=${encodeURIComponent(staffScope)}`
+    : tableCode
+      ? `?scope=customer&tableCode=${encodeURIComponent(tableCode)}`
+      : "";
 
   const existing = inFlightSnapshots.get(query);
   if (existing) {
@@ -165,7 +164,11 @@ export async function postSharedSync<TRes = unknown>(
   if (!isBrowser()) {
     throw new Error("Restaurant API actions can only run in the browser");
   }
-  const res = await fetch("/api/sync", {
+  const staffScope = detectStaffScopeFromPath(window.location.pathname);
+  const query = staffScope
+    ? `?staffScope=${encodeURIComponent(staffScope)}`
+    : "";
+  const res = await fetch(`/api/sync${query}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
